@@ -19,7 +19,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 header{background:var(--band);color:var(--bandink)}
-.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.wrap{max-width:1920px;margin:0 auto;padding:0 clamp(12px,2vw,28px)}
 .top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;padding-top:22px}
 h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.5px}
 .today{font-size:17px;opacity:.85;padding-bottom:6px}
@@ -134,10 +134,13 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
 .cyi .s{font-size:13px;color:var(--soft);line-height:1.3}
 .cyi .parts{display:flex;flex-wrap:wrap;gap:6px}
 .pchk{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px 5px 6px;min-height:40px;font-weight:600;font-size:14px;white-space:nowrap}
-.pchk:hover{border-color:var(--acc)}
 .pchk .bx{width:24px;height:24px;border-radius:50%;border:2px solid var(--soft);display:grid;place-items:center;font-size:13px;font-weight:800;color:transparent;flex:none}
-.pchk[aria-pressed=true]{border-color:var(--acc);background:var(--chip)}
-.pchk[aria-pressed=true] .bx{background:var(--acc);border-color:var(--acc);color:#fff}
+.pchk:hover{border-color:var(--ok)}
+.pchk[aria-pressed=true]{border-color:var(--ok);background:light-dark(#e9f7f0,#123326)}
+.pchk[aria-pressed=true] .bx{background:var(--ok);border-color:var(--ok);color:#fff}
+.cygrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start}
+.cytop{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-bottom:16px}
+.cytop .nx{font-size:20px;font-weight:700;line-height:1.2;margin:6px 0 2px}
 .cyhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:10px}
 .cyhead h3{margin:0}
 .counter{display:flex;align-items:center;gap:8px}
@@ -200,7 +203,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -976,16 +979,19 @@ function cyPartLabel(x, part) {
   return (b && b.kind === 'revisao' ? 'Revisão ' : 'Estudo ') + hm(x.minutes);
 }
 function cyStats() {
-  let total = 0, done = 0, tMin = 0, dMin = 0, next = null;
+  // next = matéria seguinte (blocos de estudo); nextRev = revisão seguinte (blocos de revisão)
+  let total = 0, done = 0, tMin = 0, dMin = 0, next = null, nextRev = null, hasRev = false;
   for (const b of cyBlocks()) for (const x of cyItemsOf(b.id)) {
     let full = true;
+    if (b.kind === 'revisao') hasRev = true;
     for (const p of cyParts(x)) {
       total++; tMin += cyMin(x, p);
       if (cyCheck(x.id, p)) { done++; dMin += cyMin(x, p); } else full = false;
     }
-    if (!full && !next) next = x;
+    if (!full && b.kind === 'revisao' && !nextRev) nextRev = x;
+    if (!full && b.kind !== 'revisao' && !next) next = x;
   }
-  return { total, done, tMin, dMin, next };
+  return { total, done, tMin, dMin, next, nextRev, hasRev };
 }
 function cyToggle(itemId, part) {
   const x = cyItem(itemId); if (!x) return;
@@ -1085,12 +1091,15 @@ function cyMove(col, id, dir) {
 }
 function viewCiclo() {
   const blocks = cyBlocks(), st = cyStats(), n = S.settings.cycleCount;
-  const top = `
+  const topHead = `
   <div class="row between" style="margin-bottom:14px">
     <div><h2>Ciclo de estudo</h2><p class="muted" style="margin:0">Marque cada parte quando estudar. No fim, conclua o ciclo para começar o próximo.</p></div>
     <button class="btn sm" data-act="cyedit" aria-pressed="${cycleEdit}">${cycleEdit ? 'Pronto' : 'Editar ciclo'}</button>
-  </div>
-  <section class="grid g3" style="margin-bottom:16px">
+  </div>`;
+  const nextCard = (title, x, none) => `<div class="card"><div class="muted small">${title}</div>
+      ${x ? `<div class="nx">${esc(x.name)}</div><p class="muted small" style="margin:0">${esc((cyBlock(x.blockId) || {}).name || '')}</p>` : `<div class="nx">${none}</div>`}</div>`;
+  const top = topHead + `
+  <section class="cytop">
     <div class="card"><div class="muted small">Ciclos</div>
       <div class="counter"><button class="btn" data-act="cycount" data-n="-1" aria-label="Diminuir um ciclo" ${n ? '' : 'disabled'}>−</button>
       <button class="num" data-act="cycountedit" aria-label="Editar o número de ciclos: ${n}" title="Editar o número">${n}</button>
@@ -1098,16 +1107,15 @@ function viewCiclo() {
       <p class="muted small" style="margin:6px 0 0">Toque no número para digitar outro.</p></div>
     <div class="card"><div class="row between"><span class="muted small">Ciclo atual</span><span class="chip ${st.total && st.done === st.total ? 'ok' : ''}">${st.done} de ${st.total} etapas</span></div>
       <div class="stat" style="margin:6px 0 10px">${pct(st.done, st.total)}%</div>${bar(pct(st.done, st.total), 'var(--acc)')}
-      <p class="muted small" style="margin:8px 0 0">${hm(st.dMin)} feitas de ${hm(st.tMin)}</p></div>
-    <div class="card"><div class="muted small">Próxima</div>
-      ${st.next ? `<div style="font-size:20px;font-weight:700;line-height:1.2;margin:6px 0 2px">${esc(st.next.name)}</div><p class="muted small">${esc((cyBlock(st.next.blockId) || {}).name || '')}</p>`
-        : `<div style="font-size:20px;font-weight:700;margin:6px 0 2px">${st.total ? 'Ciclo completo' : 'Nada no ciclo'}</div><p class="muted small">${st.total ? 'Conclua para começar o próximo.' : ''}</p>`}
-      <button class="btn ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div>
+      <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} feitas de ${hm(st.tMin)}</span>
+      <button class="btn sm ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div></div>
+    ${nextCard('Matéria seguinte', st.next, st.total ? 'Estudo completo' : 'Nada no ciclo')}
+    ${nextCard('Revisão seguinte', st.nextRev, st.hasRev ? 'Revisões completas' : 'Nenhum bloco de revisão')}
   </section>`;
   if (!blocks.length) return storageBanner() + top + `<div class="card empty"><h2>Seu ciclo está vazio</h2>
     <p class="muted">Crie os blocos e coloque as matérias, ou comece pelo modelo com os blocos de estudo e de revisão.</p>
     <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="cyaddblock">Criar bloco</button><button class="btn" data-act="cymodel">Usar o modelo</button></div></div>`;
-  const nextId = st.next && st.next.id;
+  const nextIds = [st.next, st.nextRev].filter(Boolean).map(x => x.id);
   const blockCards = blocks.map((b, bi) => {
     const items = cyItemsOf(b.id);
     const parts = items.reduce((a, x) => a + cyParts(x).length, 0), dn = items.reduce((a, x) => a + cyParts(x).filter(p => cyCheck(x.id, p)).length, 0);
@@ -1118,8 +1126,8 @@ function viewCiclo() {
       </div></div>
       ${items.length ? items.map((x, i) => {
         const ps = cyParts(x), full = ps.every(p => cyCheck(x.id, p));
-        return `<div class="cyi ${full ? 'full' : ''} ${x.id === nextId ? 'next' : ''}" style="--c:${cyColor(x.name)}">
-          <div class="info"><div class="nm">${esc(x.name)}${x.id === nextId ? ' <span class="chip">próxima</span>' : ''}</div>
+        return `<div class="cyi ${full ? 'full' : ''} ${nextIds.includes(x.id) ? 'next' : ''}" style="--c:${cyColor(x.name)}">
+          <div class="info"><div class="nm">${esc(x.name)}${nextIds.includes(x.id) ? ' <span class="chip">seguinte</span>' : ''}</div>
             <div class="s">${hm(x.minutes)}${x.qMinutes ? ' + ' + hm(x.qMinutes) + ' de questões' : ''}</div></div>
           <div class="parts">${ps.map(p => { const k = cyCheck(x.id, p), lbl = cyPartLabel(x, p);
             return `<button class="pchk" data-act="cychk" data-id="${x.id}" data-part="${p}" aria-pressed="${!!k}" title="${k ? (k.date ? 'Feito em ' + fmt(k.date) + '. Toque para desmarcar' : 'Feito. Toque para desmarcar') : 'Marcar como feito'}" aria-label="${esc(x.name)}: ${esc(lbl)}"><span class="bx">✓</span>${esc(lbl)}</button>`; }).join('')}</div>
@@ -1129,7 +1137,7 @@ function viewCiclo() {
     </section>`;
   }).join('');
   const hist = [...S.cycleHistory].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.number - a.number);
-  return storageBanner() + top + `<div class="grid g2">${blockCards}</div>
+  return storageBanner() + top + `<div class="cygrid">${blockCards}</div>
   ${cycleEdit ? '<div class="sp"></div><button class="add" data-act="cyaddblock">+ bloco</button>' : ''}
   <div class="sp"></div>
   <section class="card"><h3>Ciclos concluídos</h3>
