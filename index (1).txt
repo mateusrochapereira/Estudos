@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'">
+<title>Meus estudos</title>
+<meta name="claude:search" content="Aplicativo de estudos offline para uso pessoal, em português. Você cadastra matérias e seus tópicos, marca o que já estudou e revisou e vê o progresso de cada matéria. Tem um cronograma semanal com check-in diário, revisões programadas e backup em arquivo. Parecido com um planner de concursos.">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f7fb,#0b1726);--card:light-dark(#ffffff,#13243a);--ink:light-dark(#10223a,#e8eef6);--soft:light-dark(#5a6b80,#9fb0c4);
+--line:light-dark(#dbe3ee,#24384f);--band:light-dark(#4fb3e8,#123a5c);--bandink:light-dark(#0b1d33,#eaf4fc);
+--acc:#ff7a1a;--accink:#fff;--ok:light-dark(#178a5b,#4cc38a);--warn:light-dark(#b45309,#f7b955);--danger:light-dark(#c4322b,#ff7b72);
+--chip:light-dark(#eef3f9,#1b3049)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+header{background:var(--band);color:var(--bandink)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;padding-top:22px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.5px}
+.today{font-size:17px;opacity:.85;padding-bottom:6px}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:18px}
+nav a{flex:none;color:var(--bandink);text-decoration:none;padding:11px 18px;border-radius:12px 12px 0 0;font-weight:600}
+nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
+nav a:not([aria-current=page]):hover{background:rgba(255,255,255,.18)}
+main{padding:24px 0 80px}
+h2{font-size:26px;line-height:1.15;margin:0 0 4px}
+h3{font-size:18px;margin:0 0 10px}
+p{margin:0 0 10px}
+.muted{color:var(--soft)}
+.small{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.g3{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.between{justify-content:space-between}
+.sp{height:16px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 16px;min-height:44px;font-weight:600}
+.btn:hover{border-color:var(--soft)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+.btn.danger{color:var(--danger)}
+.btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.ic{border:0;background:none;min-width:40px;min-height:40px;border-radius:10px;color:var(--soft);font-size:17px}
+.ic:hover{background:var(--chip);color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.chip.warn{color:var(--warn)}.chip.ok{color:var(--ok)}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;display:inline-block}
+.bar{height:10px;background:var(--chip);border-radius:99px;overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:99px}
+.stat{font-size:34px;font-weight:700;line-height:1}
+.empty{text-align:center;padding:36px 18px}
+.empty h2{margin-bottom:8px}
+/* blocos do cronograma */
+.block{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-left:5px solid var(--c,#888);border-radius:10px;background:var(--card);margin-bottom:8px}
+.block .info{flex:1}
+.block .t{font-weight:650;line-height:1.25}
+.block .s{font-size:13px;color:var(--soft);line-height:1.3}
+.check{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--card);font-size:20px;font-weight:700;color:transparent;display:grid;place-items:center}
+.check:hover{border-color:var(--acc);color:var(--acc)}
+.check.done{background:var(--acc);border-color:var(--acc);color:#fff}
+.check:disabled{opacity:.35;cursor:not-allowed}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.day{background:var(--chip);border-radius:12px;padding:10px;min-height:160px}
+.day.is-today{outline:3px solid var(--acc)}
+.day h4{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;gap:4px}
+.day .block{padding:8px;gap:6px;flex-wrap:wrap}
+.day .check{width:36px;height:36px;font-size:16px}
+.day .block .acts{display:flex;width:100%;justify-content:flex-end;margin:-4px 0 -6px}
+.day .block .acts .ic{min-width:34px;min-height:34px;font-size:15px}
+.add{width:100%;border:1px dashed var(--soft);background:none;border-radius:10px;min-height:40px;color:var(--soft);font-weight:600}
+.add:hover{color:var(--ink);border-color:var(--ink)}
+@media(max-width:980px){.week{grid-template-columns:1fr}.day{min-height:0}}
+/* tópicos */
+.topic{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.topic:last-child{border-bottom:0}
+.topic .tt{flex:1;line-height:1.3}
+.topic.studied .tt span{color:var(--soft)}
+.topic .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
+.tick{flex:none;width:28px;height:28px;accent-color:var(--acc);cursor:pointer}
+.rev{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:none}
+.rev button{border:0;background:none;min-width:34px;min-height:34px;font-weight:700;color:var(--soft)}
+.rev button:hover{background:var(--chip);color:var(--ink)}
+.rev b{padding:0 4px;font-size:14px;white-space:nowrap}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;min-height:38px;font-size:14px;font-weight:600}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.subj{cursor:pointer;text-align:left;width:100%;border-top:6px solid var(--c)}
+.subj:hover{border-color:var(--soft);border-top-color:var(--c)}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+.field{margin-bottom:14px}
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px}
+textarea{min-height:130px;resize:vertical}
+.colors{display:flex;flex-wrap:wrap;gap:8px}
+.colors input{appearance:none;width:36px;height:36px;border-radius:50%;background:var(--c);margin:0;cursor:pointer;border:3px solid transparent}
+.colors input:checked{border-color:var(--ink);box-shadow:inset 0 0 0 3px var(--card)}
+.radios{display:flex;gap:8px;flex-wrap:wrap}
+.radios label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer;margin:0}
+.radios input{accent-color:var(--acc);width:18px;height:18px}
+.inline{display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px}
+.inline input{width:22px;height:22px;accent-color:var(--acc)}
+dialog{border:0;border-radius:16px;padding:0;width:min(520px,calc(100% - 24px));background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(8,20,36,.55)}
+dialog form{padding:22px}
+dialog h3{font-size:21px;margin-bottom:16px}
+.dlgacts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:6px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 12px 10px 18px;display:none;align-items:center;gap:14px;z-index:50;max-width:calc(100% - 24px);box-shadow:0 8px 30px rgba(0,0,0,.3)}
+#toast.show{display:flex}
+#toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:8px;padding:6px 12px;font-weight:700;min-height:36px}
+.banner{border-radius:12px;padding:12px 16px;margin-bottom:16px;background:light-dark(#fff3e6,#3a2611);color:light-dark(#7a3a00,#ffd3a8);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+pre{background:var(--chip);border-radius:10px;padding:12px;font-size:12px;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.sumline{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center}
+dialog{max-height:calc(100vh - 24px);overflow:auto}
+.cf{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 12px}
+.cf legend{font-weight:700;padding:0 4px}
+.cf .radios{flex-direction:column}
+.cf .radios label{font-weight:500}
+#syncPill{border:0;min-height:32px;margin-bottom:8px;cursor:pointer;background:rgba(255,255,255,.85);color:#10223a}
+#syncPill.warn{background:#ffe1c2;color:#7a3a00}#syncPill.ok{color:#0f6b45}
+.vers{list-style:none;padding:0;margin:0}
+.vers li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.vers li:last-child{border-bottom:0}
+.vers .info{flex:1;line-height:1.3}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>Meus estudos</h1>
+      <div class="row" style="align-items:end"><button type="button" id="syncPill" class="chip" data-act="syncpill" hidden></button><div class="today" id="hojeData"></div></div>
+    </div>
+    <nav id="nav" aria-label="Seções">
+      <a href="#hoje" data-v="hoje">Hoje</a>
+      <a href="#cronograma" data-v="cronograma">Cronograma</a>
+      <a href="#materias" data-v="materias">Matérias</a>
+      <a href="#ajustes" data-v="ajustes">Backup e ajustes</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="app"><p class="muted">Carregando…</p></main>
+<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
+<div id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastUndo">Desfazer</button></div>
+
+<script>
+{
+/* ===================== utilidades ===================== */
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const today = () => ymd(new Date());
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const DOW = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const DOWL = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const MON = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const ORDER = [1, 2, 3, 4, 5, 6, 0]; // semana começa na segunda
+const fmt = s => { const d = parse(s); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`; };
+const fmtLong = s => { const d = parse(s); return `${DOWL[d.getDay()]}, ${d.getDate()} de ${MON[d.getMonth()]}`; };
+const weekStartOf = s => { const d = parse(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return ymd(d); };
+const dow = s => parse(s).getDay();
+const hm = m => { m = Math.round(m || 0); if (m < 60) return `${m} min`; return `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ''}`; };
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1', '#d6336c', '#6b7a8c', '#7a5c3e', '#3d8b2f'];
+
+/* ===================== dados ===================== */
+// Estrutura pensada para as próximas fases: anotações, flashcards, questões e
+// tentativas vão se ligar a subjectId e topicId.
+const SCHEMA = 1;
+const APP_VERSION = '1.1.0';
+const empty = () => ({
+  app: 'app-estudos', version: SCHEMA,
+  subjects: [],   // {id, name, color, order, createdAt}
+  topics: [],     // {id, subjectId, title, order, studiedAt, reviews:[datas], createdAt}
+  slots: [],      // cronograma semanal: {id, weekday 0-6, subjectId, topicId, kind:'estudo'|'revisao', minutes, order}
+  checkins: [],   // {id, date, slotId, subjectId, subjectName, topicId, topicTitle, kind, minutes, at, autoStudied, autoReview}
+  settings: { reviewDays: [1, 7, 30], lastBackup: null },
+  notes: [], cards: [], questions: [], attempts: [] // fases 2 a 4
+});
+function normalize(d) {
+  const base = empty();
+  if (!d || typeof d !== 'object') return base;
+  const out = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) } };
+  for (const k of ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts']) if (!Array.isArray(out[k])) out[k] = [];
+  out.topics.forEach(t => { if (!Array.isArray(t.reviews)) t.reviews = []; if (t.studiedAt === undefined) t.studiedAt = null; });
+  if (!Array.isArray(out.settings.reviewDays)) out.settings.reviewDays = base.settings.reviewDays;
+  out.app = 'app-estudos'; out.version = SCHEMA;
+  return out;
+}
+
+/* ===================== armazenamento ===================== */
+const DBN = 'app-estudos', KEY = 'estado', LSK = 'app-estudos:estado';
+const Store = {
+  mode: 'memória', db: null, q: Promise.resolve(),
+  openDB() {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new Error('tempo esgotado')), 4000);
+      const r = indexedDB.open(DBN, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => { clearTimeout(t); res(r.result); };
+      r.onerror = () => { clearTimeout(t); rej(r.error); };
+    });
+  },
+  tx(mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction('kv', mode), r = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  },
+  mem: {},
+  lsKey(k) { return k === KEY ? LSK : 'app-estudos:' + k; },
+  lsGet(k = KEY) { try { const v = localStorage.getItem(this.lsKey(k)); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
+  async get(k) {
+    if (this.mode === 'indexeddb') { try { const v = await this.tx('readonly', s => s.get(k)); return v === undefined ? null : v; } catch (e) { return null; } }
+    if (this.mode === 'localstorage') return this.lsGet(k);
+    return this.mem[k] ?? null;
+  },
+  put(k, val) {
+    const snap = val == null ? null : JSON.parse(JSON.stringify(val));
+    this.q = this.q.then(async () => {
+      if (this.mode === 'indexeddb') await this.tx('readwrite', s => snap === null ? s.delete(k) : s.put(snap, k));
+      else if (this.mode === 'localstorage') { if (snap === null) localStorage.removeItem(this.lsKey(k)); else localStorage.setItem(this.lsKey(k), JSON.stringify(snap)); }
+      else this.mem[k] = snap;
+    }).catch(e => { console.error(e); toast('Não consegui salvar: ' + (e && e.message || e)); });
+    return this.q;
+  },
+  // apaga tudo o que o app guardou neste navegador (dados, chave e cópia de sincronização)
+  async wipeAll() {
+    await this.q.catch(() => {});
+    try { Object.keys(localStorage).filter(k => k.startsWith('app-estudos:')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { Object.keys(sessionStorage).filter(k => k.startsWith('app-estudos:')).forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
+    this.mem = {};
+    if (this.db) {
+      this.db.close(); this.db = null;
+      await new Promise(res => { try { const r = indexedDB.deleteDatabase(DBN); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); } });
+    }
+    await this.load();
+  },
+  async load() {
+    try {
+      this.db = await this.openDB();
+      const v = await this.tx('readonly', s => s.get(KEY));
+      this.mode = 'indexeddb';
+      return v || this.lsGet();
+    } catch (e) { this.db = null; }
+    try { localStorage.setItem(LSK + ':t', '1'); localStorage.removeItem(LSK + ':t'); this.mode = 'localstorage'; return this.lsGet(); } catch (e) {}
+    this.mode = 'memória'; return null;
+  },
+  save(state) { return this.put(KEY, state); }
+};
+
+let S = empty();
+const undoStack = [];
+function commit(msg, fn, undoable = true) {
+  const before = JSON.stringify(S);
+  fn(S);
+  if (undoable) { undoStack.push(before); if (undoStack.length > 30) undoStack.shift(); }
+  Store.save(S); touch(msg);
+  render();
+  if (msg) toast(msg, undoable);
+}
+function undo() {
+  const prev = undoStack.pop();
+  if (!prev) return toast('Nada para desfazer');
+  S = normalize(JSON.parse(prev)); Store.save(S); touch('Desfaz a última mudança'); render(); toast('Desfeito');
+}
+
+/* ===================== sincronização com o GitHub ===================== */
+// O app (este arquivo) fica num repositório público com GitHub Pages; os dados ficam num
+// arquivo JSON dentro de um repositório PRIVADO do usuário, lido e gravado pela API do GitHub
+// com uma chave fine-grained que só acessa esse repositório. Cada envio vira um commit,
+// então o histórico do repositório guarda todas as versões.
+// Conflitos: junção em 3 vias (última versão sincronizada, este computador, GitHub).
+// Mudanças em itens diferentes se juntam sozinhas; se o mesmo campo do mesmo item mudou
+// dos dois lados, o app pergunta qual versão fica. Nada é sobrescrito sem o "sha" atual.
+const GH = 'https://api.github.com', GHK = 'app-estudos:github', GHT = 'app-estudos:github-chave';
+const COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts'];
+const stable = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, y) => (o[y] = x[y], o), {}) : x);
+const same = (a, b) => stable(a) === stable(b);
+const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
+const isEmptyState = st => COLS.every(c => !st[c].length);
+const toB64 = s => { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
+const fromB64 = s => { const bin = atob(String(s).replace(/\s/g, '')); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return new TextDecoder().decode(b); };
+
+function mergeCounts(b, l, r) { // revisões: junta as datas adicionadas/removidas dos dois lados
+  const cnt = a => a.reduce((m, x) => (m[x] = (m[x] || 0) + 1, m), {});
+  const B = cnt(b), L = cnt(l), R = cnt(r), out = [];
+  for (const x of new Set([...b, ...l, ...r])) for (let i = 0; i < (L[x] || 0) + (R[x] || 0) - (B[x] || 0); i++) out.push(x);
+  return out.sort();
+}
+function mergeObj(b, l, r, onConflict) {
+  const out = {};
+  for (const f of new Set([...Object.keys(l), ...Object.keys(r)])) {
+    const bv = b ? b[f] : undefined, lv = l[f], rv = r[f];
+    let v;
+    if (same(lv, rv) || same(rv, bv)) v = lv;
+    else if (same(lv, bv)) v = rv;
+    else if (f === 'reviews' && Array.isArray(lv) && Array.isArray(rv)) v = mergeCounts(Array.isArray(bv) ? bv : [], lv, rv);
+    else if (f === 'order' || f === 'at') v = lv;
+    else if (f === 'lastBackup') v = String(lv || '') > String(rv || '') ? lv : rv;
+    else { v = lv; onConflict(f, lv, rv); }
+    if (v !== undefined) out[f] = v;
+  }
+  return out;
+}
+function merge3(base, local, remote) {
+  base = normalize(clone(base)); local = normalize(clone(local)); remote = normalize(clone(remote));
+  const out = normalize(clone(local)), conflicts = [];
+  for (const col of COLS) {
+    const B = new Map(base[col].map(x => [x.id, x])), L = new Map(local[col].map(x => [x.id, x])), R = new Map(remote[col].map(x => [x.id, x]));
+    const res = [];
+    for (const id of new Set([...L.keys(), ...R.keys()])) {
+      const b = B.get(id), l = L.get(id), r = R.get(id);
+      let v;
+      if (same(l, r) || same(r, b)) v = l;
+      else if (same(l, b)) v = r;
+      else if (!l) v = r;      // apagado aqui e alterado lá: mantém (não perde dados)
+      else if (!r) v = l;      // apagado lá e alterado aqui: mantém
+      else v = mergeObj(b, l, r, (field, lv, rv) => conflicts.push({ col, id, field, local: lv, remote: rv }));
+      if (v) res.push(v);
+    }
+    out[col] = res;
+  }
+  out.settings = mergeObj(base.settings, local.settings, remote.settings, (field, lv, rv) => conflicts.push({ col: 'settings', id: '', field, local: lv, remote: rv }));
+  return { merged: normalize(out), conflicts };
+}
+const ckey = c => `${c.col}|${c.id}|${c.field}`;
+function setField(st, c, value) {
+  const rec = c.col === 'settings' ? st.settings : st[c.col].find(x => x.id === c.id);
+  if (!rec) return;
+  if (value === undefined) delete rec[c.field]; else rec[c.field] = clone(value);
+}
+function fixTopics(st) { st.topics.forEach(t => { if (t.reviews.length && !t.studiedAt) t.studiedAt = t.reviews[0]; }); return st; }
+
+class SyncErr extends Error { constructor(kind, msg) { super(msg); this.kind = kind; } }
+const Sync = {
+  cfg: null, token: '', status: 'local', detail: '',
+  meta: { sha: null, base: null, dirty: false, lastSync: null, msgs: [] },
+  pending: null, running: null, again: false, timer: null, retry: null,
+  get on() { return !!this.cfg; },
+  get ready() { return !!(this.cfg && this.token); },
+  repoPath() { return `/repos/${encodeURIComponent(this.cfg.owner)}/${encodeURIComponent(this.cfg.repo)}`; },
+  filePath() { return this.repoPath() + '/contents/' + this.cfg.path.split('/').map(encodeURIComponent).join('/'); },
+  async init() {
+    try { this.cfg = JSON.parse(localStorage.getItem(GHK) || 'null'); } catch (e) { this.cfg = null; }
+    if (this.cfg) {
+      try { this.token = (this.cfg.remember ? localStorage.getItem(GHT) : sessionStorage.getItem(GHT)) || ''; } catch (e) { this.token = ''; }
+      const m = await Store.get('sync');
+      if (m) this.meta = { ...this.meta, ...m, msgs: m.msgs || [] };
+    }
+    this.status = this.cfg ? (this.token ? 'saving' : 'needtoken') : 'local';
+  },
+  saveMeta() { return Store.put('sync', this.meta); },
+  saveCfg() {
+    try {
+      localStorage.setItem(GHK, JSON.stringify(this.cfg));
+      localStorage.removeItem(GHT); sessionStorage.removeItem(GHT);
+      (this.cfg.remember ? localStorage : sessionStorage).setItem(GHT, this.token);
+    } catch (e) { toast('Este navegador não deixou guardar a chave. Ela vale só até fechar a página.'); }
+  },
+  forget() {
+    clearTimeout(this.timer); clearTimeout(this.retry);
+    this.cfg = null; this.token = ''; this.pending = null;
+    this.meta = { sha: null, base: null, dirty: false, lastSync: null, msgs: [] };
+    try { localStorage.removeItem(GHK); localStorage.removeItem(GHT); sessionStorage.removeItem(GHT); } catch (e) {}
+    Store.put('sync', null);
+    setStatus('local');
+  }
+};
+
+async function gh(method, path, body) {
+  let res;
+  try {
+    res = await fetch(GH + path, { method, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + Sync.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) { throw new SyncErr('offline', 'Sem conexão com o GitHub agora.'); }
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401) throw new SyncErr('auth', 'A chave foi recusada pelo GitHub. Ela pode ter expirado ou sido cancelada. Crie outra e cole aqui.');
+  if (res.status === 403 || res.status === 429) {
+    const rl = res.headers && res.headers.get && res.headers.get('x-ratelimit-remaining') === '0';
+    if (rl || res.status === 429) throw new SyncErr('error', 'O GitHub pediu um tempo (limite de pedidos). Tento de novo em instantes.');
+    throw new SyncErr('auth', 'A chave não tem permissão para gravar nesse repositório. Ela precisa de "Contents: Read and write".');
+  }
+  return { status: res.status, ok: res.ok, data };
+}
+function parseRemote(text) {
+  let d;
+  try { d = JSON.parse(text); } catch (e) { throw new SyncErr('bad', `O arquivo ${Sync.cfg.path} no GitHub não é um JSON válido. Não mexi nele. Corrija ou apague o arquivo no GitHub.`); }
+  if (!d || d.app !== 'app-estudos' || !Array.isArray(d.subjects)) throw new SyncErr('bad', `O arquivo ${Sync.cfg.path} no GitHub não parece ser deste app. Não mexi nele.`);
+  if (d.version > SCHEMA) throw new SyncErr('bad', 'Os dados no GitHub são de uma versão mais nova do app. Atualize o app (recarregue a página).');
+  delete d.exportedAt;
+  return normalize(d);
+}
+async function fetchRemote(ref) {
+  const r = await gh('GET', Sync.filePath() + (ref ? '?ref=' + encodeURIComponent(ref) : ''));
+  if (r.status === 404 && !ref) return { exists: false };
+  if (!r.ok || !r.data) throw new SyncErr(r.status === 404 ? 'auth' : 'error', r.status === 404 ? 'Não encontrei o repositório de dados com essa chave.' : `O GitHub respondeu com erro ${r.status}.`);
+  let content = r.data.content;
+  if (!content && r.data.sha) { // arquivos acima de 1 MB vêm pela API de blobs
+    const b = await gh('GET', Sync.repoPath() + '/git/blobs/' + r.data.sha);
+    if (!b.ok) throw new SyncErr('error', `O GitHub respondeu com erro ${b.status}.`);
+    content = b.data.content;
+  }
+  return { exists: true, sha: r.data.sha, state: parseRemote(fromB64(content || '')) };
+}
+
+const STATUS = {
+  local: ['', ''], saving: ['Sincronizando…', ''], ok: ['✓ Sincronizado', 'ok'],
+  offline: ['Sem internet · salvo aqui', 'warn'], error: ['Erro ao sincronizar', 'warn'], bad: ['Arquivo de dados com problema', 'warn'],
+  auth: ['Chave do GitHub recusada', 'warn'], needtoken: ['Cole a chave do GitHub', 'warn'], conflict: ['Escolha pendente', 'warn']
+};
+function setStatus(st, detail = '') {
+  Sync.status = st; Sync.detail = detail;
+  const p = $('#syncPill');
+  if (p) { const [txt, cls] = STATUS[st] || ['', '']; p.hidden = !txt; p.textContent = txt; p.className = 'chip ' + cls; p.title = detail || txt; }
+  const i = $('#syncInfo'); if (i) i.textContent = syncText();
+}
+function syncText() {
+  const base = { local: 'Não conectado.', saving: 'Sincronizando…', ok: 'Tudo enviado ao GitHub.', offline: 'Sem internet. As mudanças ficam salvas neste navegador e vão para o GitHub quando a conexão voltar.', error: 'Erro ao sincronizar.', bad: '', auth: '', needtoken: 'Cole a chave do GitHub abaixo para voltar a sincronizar.', conflict: 'Você mudou o mesmo item aqui e em outro computador. Escolha qual versão fica.' }[Sync.status] || '';
+  const last = Sync.meta.lastSync ? ` Última sincronização: ${fmt(Sync.meta.lastSync.slice(0, 10))} às ${new Date(Sync.meta.lastSync).toTimeString().slice(0, 5)}.` : '';
+  return [base, Sync.detail].filter(Boolean).join(' ') + (Sync.on ? last : '');
+}
+function touch(msg) { // chamada a cada mudança local
+  if (!Sync.on) return;
+  Sync.meta.dirty = true;
+  if (msg) { Sync.meta.msgs.push(msg); if (Sync.meta.msgs.length > 40) Sync.meta.msgs.splice(0, Sync.meta.msgs.length - 40); }
+  Sync.saveMeta();
+  if (!Sync.ready || Sync.pending) return;
+  if (['ok', 'saving'].includes(Sync.status)) setStatus('saving');
+  clearTimeout(Sync.timer); Sync.timer = setTimeout(syncNow, 3000);
+}
+function applyState(next, msg) {
+  if (same(next, S)) return;
+  S = normalize(clone(next)); undoStack.length = 0; Store.save(S); render();
+  if (msg) toast(msg);
+}
+function commitMessage() {
+  const m = Sync.meta.msgs, dev = Sync.cfg && Sync.cfg.device ? ` (${Sync.cfg.device})` : '';
+  if (!m.length) return 'Atualiza dados de estudo' + dev;
+  const head = m.length === 1 ? m[0] : `${m.length} mudanças: ${m[m.length - 1]} e outras`;
+  return (head.length > 72 ? head.slice(0, 70) + '…' : head) + dev + (m.length > 1 ? '\n\n' + m.map(x => '- ' + x).join('\n') : '');
+}
+function syncNow() {
+  clearTimeout(Sync.timer);
+  if (Sync.running) { Sync.again = true; return Sync.running; }
+  Sync.running = (async () => { do { Sync.again = false; await runSync(); } while (Sync.again); })().finally(() => { Sync.running = null; });
+  return Sync.running;
+}
+async function runSync() {
+  if (!Sync.ready || Sync.pending) return;
+  clearTimeout(Sync.retry);
+  if (navigator.onLine === false) return setStatus('offline');
+  setStatus('saving');
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const remote = await fetchRemote();
+      if (!remote.exists) Sync.meta.dirty = true;
+      else if (remote.sha !== Sync.meta.sha) {
+        if (!Sync.meta.dirty) {
+          applyState(remote.state, Sync.meta.sha ? 'Recebi as mudanças feitas em outro computador' : null);
+        } else {
+          const m = merge3(Sync.meta.base || empty(), S, remote.state);
+          if (m.conflicts.length) { Sync.pending = { remote }; setStatus('conflict'); if (!dlg.open) dlgConflict(); return; }
+          applyState(fixTopics(m.merged), 'Juntei suas mudanças com as feitas em outro computador');
+        }
+        Object.assign(Sync.meta, { sha: remote.sha, base: remote.state, dirty: !same(S, remote.state) });
+        if (!Sync.meta.dirty) Sync.meta.msgs = [];
+        Sync.saveMeta();
+      }
+      if (!Sync.meta.dirty) { Sync.meta.lastSync = new Date().toISOString(); Sync.saveMeta(); return setStatus('ok'); }
+      const snap = clone(S), msgs = Sync.meta.msgs.slice();
+      const r = await gh('PUT', Sync.filePath(), { message: commitMessage(), content: toB64(JSON.stringify(snap, null, 2) + '\n'), ...(remote.exists ? { sha: remote.sha } : {}) });
+      if (r.ok && r.data && r.data.content) {
+        Sync.meta.msgs = Sync.meta.msgs.slice(msgs.length);
+        Object.assign(Sync.meta, { sha: r.data.content.sha, base: snap, dirty: !same(S, snap), lastSync: new Date().toISOString() });
+        Sync.saveMeta();
+        if (!Sync.meta.dirty) return setStatus('ok');
+        continue;
+      }
+      if (r.status === 409 || r.status === 422) continue; // o arquivo mudou no meio do caminho: busca de novo e junta
+      if (r.status === 404) throw new SyncErr('auth', 'Não encontrei o repositório de dados com essa chave.');
+      throw new SyncErr('error', `O GitHub respondeu com erro ${r.status}.`);
+    }
+    throw new SyncErr('error', 'O arquivo mudou várias vezes seguidas. Tento de novo em instantes.');
+  } catch (e) {
+    const kind = e instanceof SyncErr ? e.kind : 'error';
+    if (!(e instanceof SyncErr)) console.error(e);
+    setStatus(kind, kind === 'offline' ? '' : e.message);
+    if (kind === 'offline' || kind === 'error') Sync.retry = setTimeout(syncNow, 30000);
+  }
+}
+
+/* ---- conflitos ---- */
+const FIELD = { name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões' };
+function conflictLabel(c, st) {
+  if (c.col === 'settings') return 'Ajustes · ' + (FIELD[c.field] || c.field);
+  const x = st[c.col].find(y => y.id === c.id) || {};
+  const sn = id => ((st.subjects.find(y => y.id === id) || {}).name || 'matéria');
+  const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}` }[c.col] || 'Item';
+  return `${what} · ${FIELD[c.field] || c.field}`;
+}
+function showVal(c, v, st) {
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '(vazio)';
+  if (c.field === 'studiedAt' || c.field === 'date') return fmt(v);
+  if (c.field === 'reviews') return v.map(fmt).join(', ');
+  if (c.field === 'weekday') return DOWL[v];
+  if (c.field === 'kind') return v === 'revisao' ? 'Revisão' : 'Estudo';
+  if (c.field === 'topicId') return ((st.topics.find(t => t.id === v) || {}).title || 'outro tópico');
+  if (c.field === 'subjectId') return ((st.subjects.find(t => t.id === v) || {}).name || 'outra matéria');
+  if (Array.isArray(v)) return v.join(', ');
+  return String(v);
+}
+function dlgConflict() {
+  const p = Sync.pending; if (!p) return;
+  const m = merge3(Sync.meta.base || empty(), S, p.remote.state);
+  if (!m.conflicts.length) return resolveConflict({});
+  const both = normalize(m.merged);
+  openDialog(`<h3>Mesmo item mudado em dois computadores</h3>
+    <p class="muted">Você mudou estes itens aqui e em outro computador. Escolha qual versão fica em cada um. As outras mudanças já foram juntadas.</p>
+    ${m.conflicts.map((c, i) => `<fieldset class="cf"><legend>${esc(conflictLabel(c, both))}</legend><div class="radios">
+      <label><input type="radio" name="c${i}" value="l" checked> Deste computador: ${esc(showVal(c, c.local, both))}</label>
+      <label><input type="radio" name="c${i}" value="r"> Do outro computador: ${esc(showVal(c, c.remote, p.remote.state))}</label></div></fieldset>`).join('')}
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Decidir depois</button><button class="btn pri" autofocus>Aplicar escolhas</button></div>`,
+  d => { const ch = {}; m.conflicts.forEach((c, i) => { ch[ckey(c)] = d['c' + i]; }); resolveConflict(ch); });
+}
+function resolveConflict(choices) {
+  const p = Sync.pending; if (!p) return;
+  Sync.pending = null;
+  const m = merge3(Sync.meta.base || empty(), S, p.remote.state); // refeito agora, para incluir o que mudou enquanto esperava
+  for (const c of m.conflicts) if (choices[ckey(c)] === 'r') setField(m.merged, c, c.remote);
+  applyState(fixTopics(normalize(m.merged)), 'Escolhas aplicadas');
+  Object.assign(Sync.meta, { sha: p.remote.sha, base: p.remote.state, dirty: true });
+  Sync.meta.msgs.push('Junta mudanças de dois computadores');
+  Sync.saveMeta();
+  syncNow();
+}
+
+/* ---- conectar, desconectar, sair ---- */
+function parseRepo(txt) {
+  const m = String(txt || '').trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '').match(/^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+async function connectGitHub(d) {
+  const rp = parseRepo(d.repo), token = String(d.token || '').trim();
+  const fail = msg => { $('#ghMsg') && ($('#ghMsg').textContent = msg); toast(msg); };
+  if (!rp) return fail('Escreva o repositório de dados como seu-usuario/nome-do-repositorio.');
+  if (!token) return fail('Cole a chave do GitHub.');
+  if (/^(ghp|gho|ghu|ghs)_/.test(token)) return fail('Essa é uma chave clássica, que abre todos os seus repositórios. Crie uma chave "fine-grained" só para o repositório de dados.');
+  const prev = { cfg: Sync.cfg, token: Sync.token };
+  Sync.cfg = { ...rp, path: 'dados.json', remember: !!d.remember, device: String(d.device || '').trim().slice(0, 40) }; Sync.token = token;
+  const undoCfg = msg => { Sync.cfg = prev.cfg; Sync.token = prev.token; fail(msg); };
+  if ($('#ghMsg')) $('#ghMsg').textContent = 'Conferindo a chave…';
+  let remote;
+  try {
+    const r = await gh('GET', Sync.repoPath());
+    if (!r.ok) return undoCfg('Não encontrei esse repositório com essa chave. Confira o nome e se a chave dá acesso a ele.');
+    if (!r.data || r.data.private !== true) return undoCfg('Esse repositório é público, e qualquer pessoa veria seus dados. Use um repositório privado.');
+    remote = await fetchRemote();
+  } catch (e) { return undoCfg(e.message || 'Não consegui falar com o GitHub.'); }
+  Sync.saveCfg();
+  Sync.meta = { sha: null, base: null, dirty: false, lastSync: null, msgs: [] };
+  if (!remote.exists) {
+    Sync.meta.dirty = true; Sync.meta.msgs = [isEmptyState(S) ? 'Cria o arquivo de dados' : 'Envia os dados deste computador'];
+    Sync.saveMeta(); render(); toast('Conectado. Enviando seus dados para o GitHub.');
+    return syncNow();
+  }
+  if (isEmptyState(S) || same(S, remote.state)) {
+    applyState(remote.state); Object.assign(Sync.meta, { sha: remote.sha, base: remote.state, lastSync: new Date().toISOString() });
+    Sync.saveMeta(); setStatus('ok'); render(); toast('Conectado. Dados carregados do GitHub.');
+    return;
+  }
+  render();
+  openDialog(`<h3>Os dados daqui e do GitHub são diferentes</h3>
+    <p class="muted">Este navegador tem ${S.subjects.length} matéria(s) e ${S.topics.length} tópico(s). O GitHub tem ${remote.state.subjects.length} matéria(s) e ${remote.state.topics.length} tópico(s).</p>
+    <div class="field"><div class="radios" style="flex-direction:column">
+      <label><input type="radio" name="how" value="merge" checked> Juntar os dois (recomendado)</label>
+      <label><input type="radio" name="how" value="remote"> Ficar só com os do GitHub (os deste navegador são substituídos)</label>
+      <label><input type="radio" name="how" value="local"> Ficar só com os deste navegador (a versão do GitHub continua no histórico)</label></div></div>
+    <div class="dlgacts"><button class="btn pri" autofocus>Continuar</button></div>`,
+  x => {
+    if (x.how === 'remote') { applyState(remote.state, 'Dados carregados do GitHub'); Object.assign(Sync.meta, { sha: remote.sha, base: remote.state, dirty: false }); Sync.saveMeta(); }
+    else if (x.how === 'local') { Object.assign(Sync.meta, { sha: remote.sha, base: remote.state, dirty: true, msgs: ['Substitui pelos dados deste computador'] }); Sync.saveMeta(); }
+    else { Object.assign(Sync.meta, { sha: null, base: empty(), dirty: true, msgs: ['Junta os dados deste computador'] }); Sync.saveMeta(); }
+    syncNow();
+  });
+  dlg.addEventListener('close', function once() { dlg.removeEventListener('close', once); if (!Sync.meta.sha && !Sync.meta.dirty) { Object.assign(Sync.meta, { sha: null, base: empty(), dirty: true, msgs: ['Junta os dados deste computador'] }); Sync.saveMeta(); syncNow(); } });
+}
+async function leaveDevice() {
+  Sync.forget(); undoStack.length = 0;
+  await Store.wipeAll();
+  S = empty(); render();
+  toast('Pronto. A chave e os dados foram apagados deste navegador. Eles continuam no GitHub.');
+}
+async function askLeave() {
+  if (Sync.ready && Sync.meta.dirty && navigator.onLine !== false) { toast('Enviando as últimas mudanças…'); await syncNow(); }
+  const lost = Sync.on && Sync.meta.dirty;
+  confirmBox('Sair deste computador?', lost
+    ? 'Algumas mudanças ainda não chegaram ao GitHub e vão se perder se você sair agora. A chave e a cópia dos dados deste navegador serão apagadas.'
+    : 'A chave do GitHub e a cópia dos dados deste navegador serão apagadas. Seus dados continuam no GitHub e você pode conectar de novo quando quiser.',
+  lost ? 'Sair mesmo assim' : 'Sair e apagar daqui', () => { leaveDevice(); });
+}
+
+/* ---- versões (histórico do arquivo de dados no GitHub) ---- */
+let versions = null;
+async function loadVersions() {
+  const box = $('#versBox'); if (!box) return;
+  box.innerHTML = '<p class="muted small">Buscando versões…</p>';
+  try {
+    const r = await gh('GET', Sync.repoPath() + '/commits?per_page=30&path=' + encodeURIComponent(Sync.cfg.path));
+    if (!r.ok) throw new SyncErr('error', `O GitHub respondeu com erro ${r.status}.`);
+    versions = (r.data || []).map(c => ({ sha: c.sha, when: (c.commit && (c.commit.committer || c.commit.author) || {}).date, msg: ((c.commit && c.commit.message) || '').split('\n')[0] }));
+    renderVersions();
+  } catch (e) { box.innerHTML = `<p class="muted small">${esc(e.message || 'Não consegui buscar as versões.')}</p>`; }
+}
+function renderVersions() {
+  const box = $('#versBox'); if (!box || !versions) return;
+  if (!versions.length) { box.innerHTML = '<p class="muted small">Ainda não há versões salvas.</p>'; return; }
+  box.innerHTML = `<ul class="vers">${versions.map((v, i) => { const dt = v.when ? new Date(v.when) : null;
+    return `<li><div class="info"><b>${dt ? `${fmt(ymd(dt))} às ${dt.toTimeString().slice(0, 5)}` : ''}</b>${i === 0 ? ' <span class="chip ok">atual</span>' : ''}<div class="muted small">${esc(v.msg)}</div></div>
+    ${i === 0 ? '' : `<button class="btn sm" data-act="restorever" data-sha="${esc(v.sha)}">Voltar para esta</button>`}</li>`; }).join('')}</ul>`;
+}
+async function restoreVersion(sha) {
+  const v = (versions || []).find(x => x.sha === sha); if (!v) return;
+  let st;
+  try { st = (await fetchRemote(sha)).state; } catch (e) { return toast(e.message || 'Não consegui abrir essa versão.'); }
+  const dt = v.when ? new Date(v.when) : null, when = dt ? `${fmt(ymd(dt))} às ${dt.toTimeString().slice(0, 5)}` : '';
+  confirmBox('Voltar para esta versão?', `A versão de ${when} tem ${st.subjects.length} matéria(s), ${st.topics.length} tópico(s) e ${st.checkins.length} check-in(s). Ela vira a versão atual em todos os computadores. A versão de agora continua no histórico, então dá para avançar de novo depois.`, 'Voltar para esta versão', () => {
+    commit(`Volta para a versão de ${when}`, x => { Object.keys(x).forEach(k => delete x[k]); Object.assign(x, normalize(clone(st))); });
+    setTimeout(() => syncNow().then(loadVersions), 50);
+  }, false);
+}
+
+
+/* ===================== consultas ===================== */
+const subj = id => S.subjects.find(s => s.id === id);
+const topic = id => S.topics.find(t => t.id === id);
+const subjects = () => [...S.subjects].sort((a, b) => a.order - b.order);
+const topicsOf = sid => S.topics.filter(t => t.subjectId === sid).sort((a, b) => a.order - b.order);
+const slotsOf = wd => S.slots.filter(s => s.weekday === wd && subj(s.subjectId)).sort((a, b) => a.order - b.order);
+const checkinFor = (slotId, date) => S.checkins.find(c => c.slotId === slotId && c.date === date);
+const extrasOn = date => S.checkins.filter(c => c.date === date && !c.slotId);
+function nextReview(t) {
+  if (!t.studiedAt) return null;
+  const days = S.settings.reviewDays, i = t.reviews.length;
+  return i < days.length ? addDays(t.studiedAt, days[i]) : null;
+}
+const dueReviews = (d = today()) => S.topics.filter(t => { const n = nextReview(t); return n && n <= d && subj(t.subjectId); })
+  .sort((a, b) => nextReview(a).localeCompare(nextReview(b)));
+function progress(sid) {
+  const ts = topicsOf(sid);
+  return { total: ts.length, studied: ts.filter(t => t.studiedAt).length, reviewed: ts.filter(t => t.reviews.length).length, due: ts.filter(t => { const n = nextReview(t); return n && n <= today(); }).length };
+}
+function streak() {
+  const days = new Set(S.checkins.map(c => c.date));
+  let d = today(), n = 0;
+  if (!days.has(d)) d = addDays(d, -1);
+  while (days.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+function weekMinutes(ws) {
+  const we = addDays(ws, 6);
+  const done = S.checkins.filter(c => c.date >= ws && c.date <= we).reduce((a, c) => a + (+c.minutes || 0), 0);
+  const plan = S.slots.filter(s => subj(s.subjectId)).reduce((a, s) => a + (+s.minutes || 0), 0);
+  return { done, plan };
+}
+
+/* ===================== ações sobre tópicos ===================== */
+function setStudied(t, on, date = today()) { t.studiedAt = on ? (t.studiedAt || date) : null; if (!on) t.reviews = []; }
+function addReview(t, date = today()) { t.reviews.push(date); t.reviews.sort(); if (!t.studiedAt) t.studiedAt = date; }
+
+/* ===================== interface comum ===================== */
+let toastTimer;
+function toast(msg, withUndo = false) {
+  $('#toastMsg').textContent = msg;
+  $('#toastUndo').style.display = withUndo ? '' : 'none';
+  $('#toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), withUndo ? 6000 : 3000);
+}
+const dlg = $('#dlg'), form = $('#dlgForm');
+let onSubmit = null;
+function openDialog(html, submit) {
+  form.innerHTML = html;
+  onSubmit = submit;
+  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  const f = form.querySelector('[autofocus]') || form.querySelector('input,select,textarea,button');
+  if (f) f.focus();
+}
+function closeDialog() { if (dlg.open) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); } onSubmit = null; }
+function confirmBox(title, text, okLabel, fn, danger = true) {
+  openDialog(`<h3>${esc(title)}</h3><p>${esc(text)}</p>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button>
+    <button class="btn ${danger ? 'danger' : 'pri'}" autofocus>${esc(okLabel)}</button></div>`, () => { fn(); return true; });
+}
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  if (!onSubmit) return closeDialog();
+  const data = Object.fromEntries(new FormData(form));
+  const fn = onSubmit;
+  if (fn(data, form) !== false) closeDialog();
+});
+const colorPicker = (cur) => `<div class="colors" role="radiogroup" aria-label="Cor">${COLORS.map(c =>
+  `<input type="radio" name="color" value="${c}" style="--c:${c}" aria-label="Cor ${c}" ${c === cur ? 'checked' : ''}>`).join('')}</div>`;
+const subjOptions = (cur) => subjects().map(s => `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+const topicOptions = (sid, cur, blank = '— sem tópico específico —') => `<option value="">${blank}</option>` +
+  topicsOf(sid).map(t => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>${t.studiedAt ? '✓ ' : ''}${esc(t.title)}</option>`).join('');
+
+/* ===================== diálogos ===================== */
+function dlgSubject(s) {
+  const isNew = !s;
+  openDialog(`<h3>${isNew ? 'Nova matéria' : 'Editar matéria'}</h3>
+    <div class="field"><label for="f-name">Nome</label><input type="text" id="f-name" name="name" required maxlength="80" value="${esc(s ? s.name : '')}" autofocus placeholder="Ex.: Direito Administrativo"></div>
+    <div class="field"><label>Cor</label>${colorPicker(s ? s.color : COLORS[S.subjects.length % COLORS.length])}</div>
+    ${isNew ? `<div class="field"><label for="f-topics">Tópicos (opcional, um por linha)</label><textarea id="f-topics" name="topics" placeholder="Cole aqui os tópicos do edital"></textarea></div>` : ''}
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar matéria' : 'Salvar'}</button></div>`,
+  d => {
+    const name = (d.name || '').trim();
+    if (!name) return false;
+    if (isNew) {
+      const id = uid('s');
+      commit(`Matéria “${name}” criada`, st => {
+        st.subjects.push({ id, name, color: d.color || COLORS[0], order: Date.now(), createdAt: new Date().toISOString() });
+        addTopicsTo(st, id, d.topics || '');
+      });
+      location.hash = 'materia-' + id;
+    } else commit('Matéria atualizada', st => { const x = st.subjects.find(y => y.id === s.id); x.name = name; x.color = d.color || x.color; });
+  });
+}
+function addTopicsTo(st, sid, text) {
+  const lines = String(text).split(/\r?\n/).map(l => l.replace(/^\s*(?:[-•*–]|\d+[.)-]|[a-z][.)])\s+/i, '').trim()).filter(Boolean);
+  let o = Math.max(0, ...st.topics.filter(t => t.subjectId === sid).map(t => t.order)) + 1;
+  for (const title of lines) st.topics.push({ id: uid('t'), subjectId: sid, title: title.slice(0, 300), order: o++, studiedAt: null, reviews: [], createdAt: new Date().toISOString() });
+  return lines.length;
+}
+function dlgTopics(sid) {
+  openDialog(`<h3>Adicionar tópicos</h3>
+    <div class="field"><label for="f-t">Um tópico por linha</label><textarea id="f-t" name="t" autofocus placeholder="Concordância verbal&#10;Regência&#10;Crase"></textarea>
+    <p class="muted small">Marcadores como “-”, “•” ou “1.” no começo da linha são removidos.</p></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Adicionar</button></div>`,
+  d => {
+    let n = 0;
+    commit(null, st => { n = addTopicsTo(st, sid, d.t || ''); });
+    toast(n ? `${n} tópico${n > 1 ? 's' : ''} adicionado${n > 1 ? 's' : ''}` : 'Nenhum tópico na lista', !!n);
+  });
+}
+function dlgTopicEdit(t) {
+  openDialog(`<h3>Editar tópico</h3>
+    <div class="field"><label for="f-tt">Nome do tópico</label><input type="text" id="f-tt" name="title" required value="${esc(t.title)}" autofocus></div>
+    <div class="field"><label for="f-sd">Estudado em</label><input type="date" id="f-sd" name="studiedAt" value="${t.studiedAt || ''}">
+    <p class="muted small">Deixe vazio se ainda não estudou.</p></div>
+    <div class="field"><label for="f-rv">Datas das revisões (uma por linha, dd/mm/aaaa)</label><textarea id="f-rv" name="reviews" style="min-height:90px">${t.reviews.map(r => { const [y, m, d] = r.split('-'); return `${d}/${m}/${y}`; }).join('\n')}</textarea></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Salvar</button></div>`,
+  (d) => {
+    const title = (d.title || '').trim(); if (!title) return false;
+    const revs = String(d.reviews || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+      const m = l.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${pad(m[2])}-${pad(m[1])}` : null;
+    });
+    if (revs.includes(null)) { toast('Use o formato dd/mm/aaaa nas revisões'); return false; }
+    commit('Tópico atualizado', st => {
+      const x = st.topics.find(y => y.id === t.id);
+      x.title = title; x.studiedAt = d.studiedAt || (revs.length ? revs.sort()[0] : null); x.reviews = revs.sort();
+    });
+  });
+}
+function dlgSlot(slot, weekday) {
+  if (!S.subjects.length) { toast('Cadastre uma matéria primeiro'); location.hash = 'materias'; return; }
+  const isNew = !slot;
+  const sid = slot ? slot.subjectId : subjects()[0].id;
+  const wd = slot ? slot.weekday : weekday;
+  openDialog(`<h3>${isNew ? 'Novo bloco de estudo' : 'Editar bloco'}</h3>
+    <div class="field"><label for="f-wd">Dia da semana</label><select id="f-wd" name="weekday">${ORDER.map(w => `<option value="${w}" ${w === wd ? 'selected' : ''}>${DOWL[w]}</option>`).join('')}</select></div>
+    <div class="field"><label for="f-s">Matéria</label><select id="f-s" name="subjectId" data-topicsel="f-tp">${subjOptions(sid)}</select></div>
+    <div class="field"><label for="f-tp">Tópico fixo (opcional)</label><select id="f-tp" name="topicId">${topicOptions(sid, slot ? slot.topicId : '', '— escolho na hora do check-in —')}</select></div>
+    <div class="field"><label>Tipo</label><div class="radios">
+      <label><input type="radio" name="kind" value="estudo" ${!slot || slot.kind === 'estudo' ? 'checked' : ''}> Estudo</label>
+      <label><input type="radio" name="kind" value="revisao" ${slot && slot.kind === 'revisao' ? 'checked' : ''}> Revisão</label></div></div>
+    <div class="field"><label for="f-m">Duração (minutos)</label><input type="number" id="f-m" name="minutes" min="5" max="720" step="5" value="${slot ? slot.minutes : 60}"></div>
+    ${isNew ? '' : '<p class="muted small">Mudar o bloco não altera os check-ins que você já deu.</p>'}
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Adicionar ao cronograma' : 'Salvar'}</button></div>`,
+  d => {
+    const rec = { weekday: +d.weekday, subjectId: d.subjectId, topicId: d.topicId || null, kind: d.kind === 'revisao' ? 'revisao' : 'estudo', minutes: Math.max(5, Math.min(720, +d.minutes || 60)) };
+    if (isNew) commit('Bloco adicionado ao cronograma', st => st.slots.push({ id: uid('b'), order: Date.now(), ...rec }));
+    else commit('Bloco atualizado', st => Object.assign(st.slots.find(x => x.id === slot.id), rec));
+  });
+}
+function suggestTopic(sid, kind) {
+  const ts = topicsOf(sid);
+  if (kind === 'revisao') { const due = ts.filter(t => { const n = nextReview(t); return n && n <= today(); }); return (due[0] || ts.find(t => t.studiedAt) || {}).id || ''; }
+  return (ts.find(t => !t.studiedAt) || {}).id || '';
+}
+function dlgCheckin(slot, date, presetSubject) {
+  const avulso = !slot;
+  const sid = slot ? slot.subjectId : (presetSubject || (subjects()[0] || {}).id);
+  if (!sid) { toast('Cadastre uma matéria primeiro'); location.hash = 'materias'; return; }
+  const kind = slot ? slot.kind : 'estudo';
+  const tid = slot && slot.topicId ? slot.topicId : suggestTopic(sid, kind);
+  openDialog(`<h3>${avulso ? 'Registrar estudo' : 'Check-in: ' + esc(subj(sid).name)}</h3>
+    <p class="muted">${esc(fmtLong(date))}</p>
+    ${avulso ? `<div class="field"><label for="c-d">Data</label><input type="date" id="c-d" name="date" value="${date}" max="${today()}"></div>
+    <div class="field"><label for="c-s">Matéria</label><select id="c-s" name="subjectId" data-topicsel="c-t">${subjOptions(sid)}</select></div>` : ''}
+    <div class="field"><label>O que você fez</label><div class="radios" id="c-kind">
+      <label><input type="radio" name="kind" value="estudo" ${kind === 'estudo' ? 'checked' : ''}> Estudei</label>
+      <label><input type="radio" name="kind" value="revisao" ${kind === 'revisao' ? 'checked' : ''}> Revisei</label></div></div>
+    <div class="field"><label for="c-t">Tópico</label><select id="c-t" name="topicId">${topicOptions(sid, tid)}</select></div>
+    <div class="field"><label class="inline"><input type="checkbox" name="mark" checked> <span id="c-marklbl">${kind === 'revisao' ? 'Registrar a revisão no tópico' : 'Marcar o tópico como estudado'}</span></label></div>
+    <div class="field"><label for="c-m">Minutos</label><input type="number" id="c-m" name="minutes" min="0" max="900" step="5" value="${slot ? slot.minutes : 60}"></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Salvar check-in</button></div>`,
+  d => {
+    const day = avulso ? (d.date || date) : date;
+    if (day > today()) { toast('Não dá para dar check-in num dia que ainda não chegou'); return false; }
+    const s = subj(avulso ? d.subjectId : sid); if (!s) return false;
+    const k = d.kind === 'revisao' ? 'revisao' : 'estudo';
+    const t = d.topicId ? topic(d.topicId) : null;
+    commit(k === 'revisao' ? 'Revisão registrada' : 'Estudo registrado', st => {
+      const c = { id: uid('c'), date: day, slotId: slot ? slot.id : null, subjectId: s.id, subjectName: s.name, topicId: t ? t.id : null, topicTitle: t ? t.title : null,
+        kind: k, minutes: Math.max(0, +d.minutes || 0), at: new Date().toISOString(), autoStudied: false, autoReview: false };
+      if (t && d.mark) {
+        const x = st.topics.find(y => y.id === t.id);
+        if (k === 'estudo') { if (!x.studiedAt) { x.studiedAt = day; c.autoStudied = true; } }
+        else { addReview(x, day); c.autoReview = true; }
+      }
+      st.checkins.push(c);
+    });
+  });
+}
+function undoCheckin(c) {
+  confirmBox('Desfazer check-in?', `${c.subjectName}${c.topicTitle ? ' · ' + c.topicTitle : ''} em ${fmt(c.date)}. A marcação feita no tópico por esse check-in também é desfeita.`, 'Desfazer check-in', () => {
+    commit('Check-in removido', st => {
+      const x = c.topicId && st.topics.find(t => t.id === c.topicId);
+      if (x && c.autoStudied && x.studiedAt === c.date && !x.reviews.length) x.studiedAt = null;
+      if (x && c.autoReview) { const i = x.reviews.lastIndexOf(c.date); if (i >= 0) x.reviews.splice(i, 1); }
+      st.checkins = st.checkins.filter(y => y.id !== c.id);
+    });
+  });
+}
+
+/* ===================== peças de tela ===================== */
+function bar(v, color) { return `<div class="bar" role="progressbar" aria-valuenow="${v}" aria-valuemin="0" aria-valuemax="100"><i style="width:${v}%;background:${color}"></i></div>`; }
+function blockHTML(slot, date, compact) {
+  const s = subj(slot.subjectId), t = slot.topicId ? topic(slot.topicId) : null;
+  const c = checkinFor(slot.id, date);
+  const future = date > today();
+  const ct = c && c.topicTitle ? c.topicTitle : (t ? t.title : '');
+  const label = c ? `Desfazer check-in de ${s.name}` : `Dar check-in em ${s.name}`;
+  return `<div class="block" style="--c:${s.color}">
+    <button class="check ${c ? 'done' : ''}" data-act="${c ? 'uncheck' : 'check'}" data-id="${slot.id}" data-date="${date}" ${future && !c ? 'disabled' : ''} aria-label="${esc(label)}" title="${future && !c ? 'Esse dia ainda não chegou' : esc(label)}">✓</button>
+    <div class="info"><div class="t">${esc(s.name)}</div>
+      <div class="s">${slot.kind === 'revisao' ? 'Revisão' : 'Estudo'} · ${hm(c ? c.minutes : slot.minutes)}${ct ? ' · ' + esc(ct) : ''}</div></div>
+    ${compact ? `<div class="acts"><button class="ic" data-act="editslot" data-id="${slot.id}" aria-label="Editar bloco" title="Editar">✎</button><button class="ic" data-act="delslot" data-id="${slot.id}" aria-label="Excluir bloco" title="Excluir">✕</button></div>` : ''}
+  </div>`;
+}
+function extraHTML(c) {
+  const s = subj(c.subjectId);
+  return `<div class="block" style="--c:${s ? s.color : '#888'}">
+    <button class="check done" data-act="uncheckx" data-id="${c.id}" aria-label="Desfazer registro" title="Desfazer registro">✓</button>
+    <div class="info"><div class="t">${esc(s ? s.name : c.subjectName)} <span class="chip">avulso</span></div>
+    <div class="s">${c.kind === 'revisao' ? 'Revisão' : 'Estudo'} · ${hm(c.minutes)}${c.topicTitle ? ' · ' + esc(c.topicTitle) : ''}</div></div></div>`;
+}
+function emptyStart() {
+  return `<div class="card empty"><h2>Vamos montar seus estudos</h2>
+    <p class="muted">Comece cadastrando suas matérias e os tópicos de cada uma. Depois monte o cronograma da semana.</p>
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="newsubj">Cadastrar primeira matéria</button>
+    <button class="btn" data-act="demo">Ver com dados de exemplo</button></div></div>`;
+}
+function storageBanner() {
+  if (Store.mode !== 'memória') return '';
+  return `<div class="banner"><span><b>Seus dados não ficam salvos nesta visualização.</b> Baixe o arquivo index.html e abra no navegador para usar de verdade, ou exporte um backup antes de fechar.</span><a class="btn sm" href="#ajustes">Fazer backup</a></div>`;
+}
+function backupBanner() {
+  if (Store.mode === 'memória' || !S.subjects.length || Sync.on) return '';
+  const lb = S.settings.lastBackup;
+  const days = lb ? Math.floor((parse(today()) - parse(lb.slice(0, 10))) / 864e5) : null;
+  if (days !== null && days < 7) return '';
+  return `<div class="banner"><span>${lb ? `Seu último backup foi há ${days} dias.` : 'Você ainda não fez nenhum backup.'} Os dados ficam só neste navegador, então vale guardar uma cópia.</span><a class="btn sm" href="#ajustes">Fazer backup agora</a></div>`;
+}
+
+/* ===================== telas ===================== */
+function viewHoje() {
+  if (!S.subjects.length) return storageBanner() + emptyStart();
+  const d = today(), wd = dow(d);
+  const slots = slotsOf(wd), extras = extrasOn(d);
+  const doneN = slots.filter(s => checkinFor(s.id, d)).length;
+  const due = dueReviews();
+  const totT = S.topics.filter(t => subj(t.subjectId)).length, stT = S.topics.filter(t => t.studiedAt && subj(t.subjectId)).length;
+  const wm = weekMinutes(weekStartOf(d));
+  const st = streak();
+  return storageBanner() + backupBanner() + `
+  <div class="grid g2">
+    <section class="card">
+      <div class="row between"><h2>Plano de hoje</h2><span class="chip ${slots.length && doneN === slots.length ? 'ok' : ''}">${doneN} de ${slots.length} feitos</span></div>
+      <p class="muted">${esc(fmtLong(d))}</p>
+      ${slots.length ? slots.map(s => blockHTML(s, d)).join('') : `<p class="muted">Nada planejado para ${DOWL[wd].toLowerCase()}. <a href="#cronograma">Montar o cronograma</a></p>`}
+      ${extras.map(extraHTML).join('')}
+      <button class="add" data-act="extra" data-date="${d}">+ Registrar estudo fora do plano</button>
+    </section>
+    <section class="card">
+      <div class="row between"><h2>Revisões pendentes</h2><span class="chip ${due.length ? 'warn' : 'ok'}">${due.length || 'nenhuma'}</span></div>
+      <p class="muted small">Calculadas a partir do dia em que você estudou cada tópico: ${S.settings.reviewDays.map(n => n + (n === 1 ? ' dia' : ' dias')).join(', ')} depois.</p>
+      ${due.length ? due.slice(0, 12).map(t => { const s = subj(t.subjectId), n = nextReview(t); return `<div class="block" style="--c:${s.color}">
+        <div class="info"><div class="t">${esc(t.title)}</div><div class="s">${esc(s.name)} · ${t.reviews.length + 1}ª revisão · ${n < d ? 'atrasada desde ' + fmt(n) : 'para hoje'}</div></div>
+        <button class="btn sm" data-act="reviewnow" data-id="${t.id}">Revisei</button></div>`; }).join('') + (due.length > 12 ? `<p class="muted small">E mais ${due.length - 12}. Veja em cada matéria.</p>` : '')
+        : '<p class="muted">Tudo em dia por aqui.</p>'}
+    </section>
+  </div>
+  <div class="sp"></div>
+  <section class="grid g3">
+    <div class="card"><div class="muted small">Tópicos estudados</div><div class="stat">${stT}<span class="muted" style="font-size:20px"> / ${totT}</span></div><div class="sp"></div>${bar(pct(stT, totT), 'var(--acc)')}</div>
+    <div class="card"><div class="muted small">Estudo nesta semana</div><div class="stat">${hm(wm.done)}</div><p class="muted small" style="margin:6px 0 0">de ${hm(wm.plan)} planejados</p></div>
+    <div class="card"><div class="muted small">Dias seguidos estudando</div><div class="stat">${st}</div><p class="muted small" style="margin:6px 0 0">${st ? 'Conta os dias com pelo menos um check-in' : 'Dê um check-in hoje para começar'}</p></div>
+  </section>`;
+}
+
+let weekOffset = 0;
+function viewCronograma() {
+  if (!S.subjects.length) return storageBanner() + emptyStart();
+  const ws = addDays(weekStartOf(today()), weekOffset * 7), we = addDays(ws, 6);
+  const wm = weekMinutes(ws);
+  const planned = ORDER.reduce((a, w, i) => a + slotsOf(w).length, 0);
+  const done = ORDER.reduce((a, w, i) => a + slotsOf(w).filter(s => checkinFor(s.id, addDays(ws, i))).length, 0);
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:14px">
+    <div><h2>Cronograma semanal</h2><p class="muted" style="margin:0">O mesmo plano se repete toda semana. Marque cada bloco quando estudar.</p></div>
+    <div class="row">
+      <button class="btn sm" data-act="wk" data-n="-1" aria-label="Semana anterior">‹</button>
+      <b style="min-width:150px;text-align:center">${fmt(ws)} a ${fmt(we)}</b>
+      <button class="btn sm" data-act="wk" data-n="1" aria-label="Próxima semana">›</button>
+      ${weekOffset ? '<button class="btn sm" data-act="wk" data-n="0">Esta semana</button>' : ''}
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px"><div class="sumline">
+    <span><b>${done}</b> de <b>${planned}</b> blocos feitos</span>
+    <span><b>${hm(wm.done)}</b> estudados de ${hm(wm.plan)} planejados</span>
+    <span style="flex:1;min-width:160px">${bar(pct(done, planned), 'var(--acc)')}</span>
+  </div></div>
+  <div class="week">${ORDER.map((w, i) => {
+    const date = addDays(ws, i), sl = slotsOf(w), ex = extrasOn(date);
+    const tot = sl.reduce((a, s) => a + s.minutes, 0);
+    return `<section class="day ${date === today() ? 'is-today' : ''}" aria-label="${DOWL[w]} ${fmt(date)}">
+      <h4><span>${DOWL[w]} <span class="muted">${fmt(date)}</span></span><span class="muted small">${tot ? hm(tot) : ''}</span></h4>
+      ${sl.map(s => blockHTML(s, date, true)).join('')}${ex.map(extraHTML).join('')}
+      <button class="add" data-act="addslot" data-wd="${w}">+ bloco</button></section>`;
+  }).join('')}</div>`;
+}
+
+function viewMaterias() {
+  if (!S.subjects.length) return storageBanner() + emptyStart();
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:14px"><div><h2>Matérias</h2><p class="muted" style="margin:0">${S.subjects.length} matéria${S.subjects.length > 1 ? 's' : ''} · toque numa matéria para ver os tópicos</p></div>
+  <button class="btn pri" data-act="newsubj">+ Nova matéria</button></div>
+  <div class="grid g3">${subjects().map(s => {
+    const p = progress(s.id);
+    return `<button class="card subj" style="--c:${s.color}" data-act="opensubj" data-id="${s.id}">
+      <h3 style="margin-bottom:4px">${esc(s.name)}</h3>
+      <p class="muted small">${p.total} tópico${p.total === 1 ? '' : 's'}${p.due ? ` · <span style="color:var(--warn)">${p.due} revisão${p.due > 1 ? 'ões' : ''} pendente${p.due > 1 ? 's' : ''}</span>` : ''}</p>
+      <div class="row between small"><span>Estudados</span><b>${p.studied}/${p.total} · ${pct(p.studied, p.total)}%</b></div>${bar(pct(p.studied, p.total), s.color)}
+      <div class="sp" style="height:8px"></div>
+      <div class="row between small"><span>Revisados</span><b>${p.reviewed}/${p.total} · ${pct(p.reviewed, p.total)}%</b></div>${bar(pct(p.reviewed, p.total), 'var(--soft)')}
+    </button>`;
+  }).join('')}</div>`;
+}
+
+let topicFilter = 'todos';
+function viewMateria(id) {
+  const s = subj(id);
+  if (!s) return `<div class="card empty"><h2>Matéria não encontrada</h2><p><a href="#materias">Voltar para as matérias</a></p></div>`;
+  const p = progress(id), all = topicsOf(id), d = today();
+  const filters = { todos: 'Todos', pendentes: 'Não estudados', estudados: 'Estudados', revisar: 'Revisão pendente' };
+  const list = all.filter(t => topicFilter === 'todos' || (topicFilter === 'pendentes' && !t.studiedAt) || (topicFilter === 'estudados' && t.studiedAt) ||
+    (topicFilter === 'revisar' && nextReview(t) && nextReview(t) <= d));
+  return storageBanner() + `
+  <p><a href="#materias">‹ Matérias</a></p>
+  <div class="card" style="border-top:6px solid ${s.color};margin-bottom:16px">
+    <div class="row between"><h2>${esc(s.name)}</h2>
+      <div class="row"><button class="btn sm" data-act="editsubj" data-id="${s.id}">Editar</button><button class="btn sm danger" data-act="delsubj" data-id="${s.id}">Excluir</button></div></div>
+    <div class="grid g2" style="margin-top:10px;gap:10px 24px">
+      <div><div class="row between small"><span>Estudados</span><b>${p.studied}/${p.total} · ${pct(p.studied, p.total)}%</b></div>${bar(pct(p.studied, p.total), s.color)}</div>
+      <div><div class="row between small"><span>Revisados ao menos uma vez</span><b>${p.reviewed}/${p.total} · ${pct(p.reviewed, p.total)}%</b></div>${bar(pct(p.reviewed, p.total), 'var(--soft)')}</div>
+    </div>
+  </div>
+  <div class="card">
+    <form class="row" id="quickTopic" style="margin-bottom:12px" data-id="${s.id}">
+      <input type="text" id="qt" name="qt" placeholder="Novo tópico e Enter" aria-label="Novo tópico" style="flex:1;min-width:200px">
+      <button class="btn pri">Adicionar</button><button type="button" class="btn" data-act="bulktopics" data-id="${s.id}">Colar vários</button>
+    </form>
+    <div class="row between" style="margin-bottom:6px"><div class="tabs" role="group" aria-label="Filtrar tópicos">${Object.entries(filters).map(([k, v]) =>
+      `<button type="button" data-act="filter" data-f="${k}" aria-pressed="${topicFilter === k}">${v}</button>`).join('')}</div>
+      <span class="muted small">Caixa = estudado · ↻ = revisões</span></div>
+    ${!all.length ? '<p class="muted" style="padding:14px 0">Nenhum tópico ainda. Adicione um acima ou cole a lista do edital em “Colar vários”.</p>' :
+      !list.length ? '<p class="muted" style="padding:14px 0">Nenhum tópico neste filtro.</p>' :
+      list.map((t, i) => {
+        const n = nextReview(t);
+        const meta = [];
+        if (t.studiedAt) meta.push(`<span class="chip ok">estudado ${fmt(t.studiedAt)}</span>`);
+        if (t.reviews.length) meta.push(`<span class="chip">última revisão ${fmt(t.reviews[t.reviews.length - 1])}</span>`);
+        if (n) meta.push(`<span class="chip ${n <= d ? 'warn' : ''}">${n < d ? 'revisão atrasada desde ' + fmt(n) : n === d ? 'revisar hoje' : 'próxima revisão ' + fmt(n)}</span>`);
+        else if (t.studiedAt) meta.push('<span class="chip ok">ciclo de revisões completo</span>');
+        const canMove = topicFilter === 'todos';
+        return `<div class="topic ${t.studiedAt ? 'studied' : ''}">
+          <input type="checkbox" class="tick" data-act="study" data-id="${t.id}" ${t.studiedAt ? 'checked' : ''} aria-label="Estudado: ${esc(t.title)}">
+          <div class="tt"><span>${esc(t.title)}</span>${meta.length ? `<div class="meta">${meta.join('')}</div>` : ''}</div>
+          <div class="rev" title="Revisões"><button data-act="revminus" data-id="${t.id}" aria-label="Remover última revisão" ${t.reviews.length ? '' : 'disabled'}>−</button><b>↻ ${t.reviews.length}</b><button data-act="revplus" data-id="${t.id}" aria-label="Registrar revisão hoje">+</button></div>
+          ${canMove ? `<button class="ic" data-act="up" data-id="${t.id}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="down" data-id="${t.id}" aria-label="Mover para baixo" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>` : ''}
+          <button class="ic" data-act="edittopic" data-id="${t.id}" aria-label="Editar tópico">✎</button>
+          <button class="ic" data-act="deltopic" data-id="${t.id}" aria-label="Excluir tópico">✕</button>
+        </div>`;
+      }).join('')}
+  </div>`;
+}
+
+function viewAjustes() {
+  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma e ${S.checkins.length} check-ins`;
+  const modeTxt = { indexeddb: 'Salvo neste navegador (IndexedDB).', localstorage: 'Salvo neste navegador (armazenamento local).', 'memória': 'Não está salvando nesta visualização. Baixe o arquivo para uso offline.' }[Store.mode];
+  return storageBanner() + `
+  <div class="grid g2">
+    ${syncCard()}
+    <section class="card">
+      <h2>Backup</h2>
+      <p class="muted">${Sync.on ? 'Seus dados ficam no GitHub, com uma cópia neste navegador. Um arquivo de backup de vez em quando é uma cópia extra.' : 'Seus dados ficam só neste navegador e neste computador. Exporte um arquivo de backup de vez em quando e guarde num lugar seguro, como um pendrive ou a nuvem.'}</p>
+      <p class="small"><b>Agora:</b> ${counts}.<br><b>Onde:</b> ${modeTxt}<br><b>Último backup:</b> ${S.settings.lastBackup ? fmtLong(S.settings.lastBackup.slice(0, 10)) : 'nunca'}</p>
+      <div class="row"><button class="btn pri" data-act="export">Baixar backup (.json)</button><button class="btn" data-act="copyjson">Copiar backup</button></div>
+      <p class="muted small" style="margin-top:8px">Se o download não começar, use “Copiar backup” e cole num arquivo de texto.</p>
+    </section>
+    <section class="card">
+      <h2>Restaurar</h2>
+      <p class="muted">Escolha um arquivo de backup ou cole o conteúdo dele. Os dados atuais são substituídos${Sync.on ? ' aqui e no GitHub (a versão anterior fica no histórico)' : ''}. Serve também para trazer os dados da versão antiga do app.</p>
+      <div class="field"><label for="impFile">Arquivo de backup</label><input type="file" id="impFile" accept=".json,application/json"></div>
+      <div class="field"><label for="impText">Ou cole o backup aqui</label><textarea id="impText" placeholder='{"app":"app-estudos", …}'></textarea></div>
+      <button class="btn" data-act="importtext">Restaurar do texto colado</button>
+    </section>
+    <section class="card">
+      <h2>Revisões</h2>
+      <p class="muted">Depois de quantos dias do estudo cada revisão fica pendente.</p>
+      <form class="row" id="revForm"><input type="text" id="revDays" name="revDays" value="${S.settings.reviewDays.join(', ')}" aria-label="Dias das revisões" style="flex:1;min-width:160px"><button class="btn pri">Salvar</button></form>
+      <p class="muted small" style="margin-top:8px">Exemplo: “1, 7, 30” cria revisões 1, 7 e 30 dias depois do estudo.</p>
+    </section>
+    <section class="card">
+      <h2>Começar de novo</h2>
+      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma e check-ins em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma e check-ins deste navegador. Faça um backup antes.'}</p>
+      <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
+    </section>
+  </div>
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (matérias, tópicos, cronograma, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+}
+
+function syncCard() {
+  if (!Sync.on) return `<section class="card" style="grid-column:1/-1">
+    <h2>Acessar de outros computadores</h2>
+    <p class="muted">Guarde os dados num repositório privado seu no GitHub e abra o app em qualquer computador. O passo a passo está no arquivo PASSO-A-PASSO-GITHUB.txt.</p>
+    <form id="ghForm" autocomplete="off">
+      <div class="grid g2" style="gap:0 16px">
+        <div class="field"><label for="gh-repo">Repositório de dados (privado)</label><input type="text" id="gh-repo" name="repo" placeholder="seu-usuario/estudos-dados" spellcheck="false" autocapitalize="off"></div>
+        <div class="field"><label for="gh-token">Chave de acesso (fine-grained)</label><input type="password" id="gh-token" name="token" placeholder="github_pat_…" spellcheck="false" autocomplete="off"></div>
+        <div class="field"><label for="gh-dev">Nome deste computador (opcional, aparece no histórico)</label><input type="text" id="gh-dev" name="device" maxlength="40" placeholder="Ex.: casa ou trabalho"></div>
+        <div class="field"><label class="inline" style="margin-top:28px"><input type="checkbox" name="remember" checked> Lembrar a chave neste navegador</label>
+          <p class="muted small">Desmarque num computador que outras pessoas usam: a chave vale até você fechar a página.</p></div>
+      </div>
+      <div class="row"><button class="btn pri">Conectar</button><span class="muted small" id="ghMsg" role="status"></span></div>
+    </form>
+    <p class="muted small" style="margin-top:10px">Sem conectar, o app continua funcionando só neste navegador, como antes.</p>
+  </section>`;
+  return `<section class="card" style="grid-column:1/-1">
+    <div class="row between"><h2>Sincronização com o GitHub</h2><span class="muted small">${esc(Sync.cfg.owner + '/' + Sync.cfg.repo)} · ${esc(Sync.cfg.path)}${Sync.cfg.device ? ' · ' + esc(Sync.cfg.device) : ''}</span></div>
+    <p id="syncInfo" role="status">${esc(syncText())}</p>
+    ${!Sync.token || Sync.status === 'auth' ? `<form id="tokForm" class="row" autocomplete="off" style="margin-bottom:12px"><input type="password" name="token" aria-label="Nova chave de acesso" placeholder="Cole a chave (github_pat_…)" style="flex:1;min-width:220px" autocomplete="off"><button class="btn pri">Usar esta chave</button></form>` : ''}
+    <div class="row">
+      ${Sync.status === 'conflict' ? '<button class="btn pri" data-act="conflict">Escolher versões</button>' : ''}
+      <button class="btn" data-act="syncnow">Sincronizar agora</button>
+      <button class="btn" data-act="disconnect">Usar só neste computador</button>
+      <button class="btn danger" data-act="leave">Sair deste computador</button>
+    </div>
+    <p class="muted small" style="margin-top:8px">“Sair deste computador” apaga a chave e a cópia dos dados deste navegador. Use num computador que não é só seu, como o da empresa.</p>
+    <h3 style="margin-top:18px">Versões salvas</h3>
+    <p class="muted small">Cada vez que o app salva no GitHub, fica uma versão no histórico do repositório. Voltar para uma versão antiga cria uma versão nova, então dá para avançar de novo.</p>
+    <div id="versBox"><button class="btn sm" data-act="loadvers">Ver versões</button></div>
+  </section>`;
+}
+
+/* ===================== roteamento ===================== */
+function currentView() {
+  const h = location.hash.slice(1);
+  if (h.startsWith('materia-')) return ['materias', h.slice(8)];
+  return [['hoje', 'cronograma', 'materias', 'ajustes'].includes(h) ? h : 'hoje', null];
+}
+let lastView = '';
+function render() {
+  const [v, id] = currentView();
+  $('#hojeData').textContent = fmtLong(today());
+  document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.v === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const key = v + (id || '');
+  if (key !== lastView) topicFilter = 'todos';
+  const y = window.scrollY;
+  app.innerHTML = id ? viewMateria(id) : { hoje: viewHoje, cronograma: viewCronograma, materias: viewMaterias, ajustes: viewAjustes }[v]();
+  if (key === lastView) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  if (v === 'ajustes' && Sync.on && versions && key === lastView) renderVersions();
+  if (key !== lastView) versions = null;
+  lastView = key;
+  setStatus(Sync.status, Sync.detail);
+}
+
+/* ===================== dados de exemplo ===================== */
+function loadDemo() {
+  commit('Dados de exemplo carregados. Apague em Backup e ajustes quando quiser.', st => {
+    const mk = (name, color, topics) => { const id = uid('s'); st.subjects.push({ id, name, color, order: st.subjects.length, createdAt: new Date().toISOString() }); addTopicsTo(st, id, topics.join('\n')); return id; };
+    const pt = mk('Língua Portuguesa', COLORS[0], ['Interpretação de texto', 'Ortografia e acentuação', 'Classes de palavras', 'Concordância verbal e nominal', 'Regência', 'Crase', 'Pontuação', 'Colocação pronominal']);
+    const dc = mk('Direito Constitucional', COLORS[1], ['Princípios fundamentais', 'Direitos e garantias fundamentais', 'Direitos sociais', 'Nacionalidade', 'Organização do Estado', 'Poder Legislativo', 'Poder Executivo', 'Poder Judiciário']);
+    const rl = mk('Raciocínio Lógico', COLORS[2], ['Proposições e conectivos', 'Tabela-verdade', 'Equivalências lógicas', 'Diagramas lógicos', 'Análise combinatória', 'Probabilidade']);
+    const ts = id => st.topics.filter(t => t.subjectId === id);
+    const t0 = today();
+    ts(pt)[0].studiedAt = addDays(t0, -8); ts(pt)[0].reviews = [addDays(t0, -7)];
+    ts(pt)[1].studiedAt = addDays(t0, -1);
+    ts(dc)[0].studiedAt = addDays(t0, -3);
+    const add = (weekday, subjectId, kind, minutes) => st.slots.push({ id: uid('b'), weekday, subjectId, topicId: null, kind, minutes, order: st.slots.length });
+    add(1, pt, 'estudo', 90); add(1, rl, 'estudo', 60);
+    add(2, dc, 'estudo', 90); add(2, pt, 'revisao', 30);
+    add(3, rl, 'estudo', 60); add(3, pt, 'estudo', 60);
+    add(4, dc, 'estudo', 90); add(4, rl, 'revisao', 30);
+    add(5, pt, 'estudo', 60); add(5, dc, 'revisao', 45);
+    add(6, dc, 'estudo', 120); add(6, rl, 'estudo', 60);
+  });
+}
+
+/* ===================== backup ===================== */
+function backupJSON() { return JSON.stringify({ ...S, exportedAt: new Date().toISOString() }, null, 2); }
+function markBackup() { commit(null, st => { st.settings.lastBackup = new Date().toISOString(); }, false); }
+// Na visualização do Claude, o download passa pela permissão da página; no arquivo offline, por um link normal.
+let claudeDownloads = null;
+try { if (window.claude && window.claude.use) window.claude.use('downloads').then(x => { claudeDownloads = x; }).catch(() => {}); } catch (e) {}
+function doExport() {
+  const name = `estudos-backup-${today()}.json`;
+  if (claudeDownloads) {
+    claudeDownloads.save({ filename: name, data: backupJSON() }).then(() => { markBackup(); toast('Backup salvo.'); })
+      .catch(() => toast('O download não foi feito. Use “Copiar backup”.'));
+    return;
+  }
+  const blob = new Blob([backupJSON()], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  markBackup(); toast('Backup gerado. Confira a pasta de downloads.');
+}
+function importText(txt) {
+  let d;
+  try { d = JSON.parse(txt); } catch (e) { return toast('Esse texto não é um backup válido'); }
+  if (!d || d.app !== 'app-estudos' || !Array.isArray(d.subjects)) return toast('Esse arquivo não parece um backup deste app');
+  if (d.version > SCHEMA) return toast('Esse backup é de uma versão mais nova do app');
+  const n = d.subjects.length;
+  confirmBox('Restaurar backup?', `O backup tem ${n} matéria${n === 1 ? '' : 's'} e ${(d.topics || []).length} tópicos. Os dados atuais deste navegador serão substituídos.`, 'Restaurar', () => {
+    commit('Backup restaurado', st => { const nd = normalize(d); delete nd.exportedAt; Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
+  });
+}
+
+/* ===================== eventos ===================== */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const a = el.dataset.act, id = el.dataset.id;
+  if (el.tagName === 'INPUT' && el.type === 'checkbox') return; // tratado em change
+  switch (a) {
+    case 'close': e.preventDefault(); closeDialog(); break;
+    case 'newsubj': dlgSubject(); break;
+    case 'demo': loadDemo(); break;
+    case 'opensubj': location.hash = 'materia-' + id; break;
+    case 'editsubj': dlgSubject(subj(id)); break;
+    case 'delsubj': { const s = subj(id), p = progress(id);
+      confirmBox('Excluir matéria?', `“${s.name}” e seus ${p.total} tópicos saem do app, junto com os blocos dela no cronograma. Os check-ins antigos ficam no histórico.`, 'Excluir matéria', () => {
+        commit(`Matéria “${s.name}” excluída`, st => { st.subjects = st.subjects.filter(x => x.id !== id); st.topics = st.topics.filter(t => t.subjectId !== id); st.slots = st.slots.filter(b => b.subjectId !== id); });
+        location.hash = 'materias';
+      }); break; }
+    case 'bulktopics': dlgTopics(id); break;
+    case 'filter': topicFilter = el.dataset.f; render(); break;
+    case 'revplus': commit('Revisão registrada hoje', st => addReview(st.topics.find(t => t.id === id))); break;
+    case 'revminus': commit('Última revisão removida', st => { st.topics.find(t => t.id === id).reviews.pop(); }); break;
+    case 'reviewnow': commit('Revisão registrada', st => addReview(st.topics.find(t => t.id === id))); break;
+    case 'up': case 'down': {
+      const t = topic(id), list = topicsOf(t.subjectId), i = list.indexOf(t), j = a === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= list.length) break;
+      commit(null, st => { const x = st.topics.find(y => y.id === id), o = st.topics.find(y => y.id === list[j].id); [x.order, o.order] = [o.order, x.order]; });
+      break; }
+    case 'edittopic': dlgTopicEdit(topic(id)); break;
+    case 'deltopic': { const t = topic(id);
+      commit(`Tópico “${t.title}” excluído`, st => { st.topics = st.topics.filter(x => x.id !== id); st.slots.forEach(b => { if (b.topicId === id) b.topicId = null; }); }); break; }
+    case 'addslot': dlgSlot(null, +el.dataset.wd); break;
+    case 'editslot': dlgSlot(S.slots.find(s => s.id === id)); break;
+    case 'delslot': { const b = S.slots.find(s => s.id === id);
+      commit(`Bloco de ${subj(b.subjectId).name} removido do cronograma`, st => { st.slots = st.slots.filter(x => x.id !== id); }); break; }
+    case 'wk': { const n = +el.dataset.n; weekOffset = n === 0 ? 0 : weekOffset + n; render(); break; }
+    case 'check': dlgCheckin(S.slots.find(s => s.id === id), el.dataset.date); break;
+    case 'uncheck': undoCheckin(checkinFor(id, el.dataset.date)); break;
+    case 'uncheckx': undoCheckin(S.checkins.find(c => c.id === id)); break;
+    case 'extra': dlgCheckin(null, el.dataset.date); break;
+    case 'export': doExport(); break;
+    case 'copyjson': { const txt = backupJSON();
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => { markBackup(); toast('Backup copiado. Cole num arquivo .json e guarde.'); })
+        .catch(() => openDialog(`<h3>Copie o backup</h3><p class="muted small">Selecione tudo, copie e salve num arquivo .json.</p><textarea readonly style="min-height:260px;font-size:12px" id="cpy">${esc(txt)}</textarea>
+          <div class="dlgacts"><button class="btn pri">Pronto</button></div>`, () => { markBackup(); return true; }));
+      break; }
+    case 'importtext': { const v = $('#impText').value.trim(); if (!v) toast('Cole o conteúdo do backup primeiro'); else importText(v); break; }
+    case 'syncpill': if (Sync.status === 'conflict') dlgConflict(); else location.hash = 'ajustes'; break;
+    case 'conflict': dlgConflict(); break;
+    case 'syncnow': if (Sync.ready) syncNow(); break;
+    case 'disconnect': confirmBox('Usar só neste computador?', 'O app para de sincronizar e esquece a chave. Os dados continuam aqui e no GitHub.', 'Desconectar', () => { Sync.forget(); render(); toast('Desconectado. Os dados ficam só neste navegador.'); }, false); break;
+    case 'leave': askLeave(); break;
+    case 'loadvers': loadVersions(); break;
+    case 'restorever': restoreVersion(el.dataset.sha); break;
+    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma e check-ins deste navegador serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
+      commit('Todos os dados foram apagados', st => { const nd = empty(); Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
+    }); break;
+  }
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset && el.dataset.act === 'study') {
+    const id = el.dataset.id, on = el.checked, t = topic(id);
+    if (!on && t.reviews.length) {
+      el.checked = true;
+      confirmBox('Desmarcar como estudado?', `“${t.title}” tem ${t.reviews.length} revisão(ões) registrada(s). Elas também serão apagadas.`, 'Desmarcar', () => commit('Tópico desmarcado', st => setStudied(st.topics.find(x => x.id === id), false)));
+      return;
+    }
+    commit(on ? 'Tópico marcado como estudado' : 'Tópico desmarcado', st => setStudied(st.topics.find(x => x.id === id), on));
+  }
+  if (el.id === 'impFile' && el.files && el.files[0]) {
+    const r = new FileReader();
+    r.onload = () => importText(String(r.result)); r.onerror = () => toast('Não consegui ler o arquivo');
+    r.readAsText(el.files[0]); el.value = '';
+  }
+  // trocar matéria num select atualiza a lista de tópicos ligada a ele
+  if (el.dataset && el.dataset.topicsel) {
+    const target = document.getElementById(el.dataset.topicsel);
+    const isCheckin = el.dataset.topicsel === 'c-t';
+    const kind = (form.querySelector('[name=kind]:checked') || {}).value || 'estudo';
+    if (target) target.innerHTML = topicOptions(el.value, isCheckin ? suggestTopic(el.value, kind) : '', isCheckin ? undefined : '— escolho na hora do check-in —');
+  }
+  if (el.name === 'kind' && el.closest('#c-kind')) {
+    const lbl = $('#c-marklbl'); if (lbl) lbl.textContent = el.value === 'revisao' ? 'Registrar a revisão no tópico' : 'Marcar o tópico como estudado';
+  }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'quickTopic') {
+    e.preventDefault();
+    const inp = $('#qt'), v = inp.value.trim(), sid = e.target.dataset.id;
+    if (!v) return;
+    commit('Tópico adicionado', st => addTopicsTo(st, sid, v));
+    const n = $('#qt'); if (n) n.focus();
+  }
+  if (e.target.id === 'ghForm') {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    d.remember = !!d.remember;
+    connectGitHub(d);
+  }
+  if (e.target.id === 'tokForm') {
+    e.preventDefault();
+    const t = String(new FormData(e.target).get('token') || '').trim();
+    if (!t) return toast('Cole a chave primeiro');
+    if (/^(ghp|gho|ghu|ghs)_/.test(t)) return toast('Use uma chave fine-grained, só para o repositório de dados.');
+    Sync.token = t; Sync.saveCfg(); setStatus('saving'); render(); syncNow();
+  }
+  if (e.target.id === 'revForm') {
+    e.preventDefault();
+    const days = $('#revDays').value.split(/[,;\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+    if (!days.length) return toast('Informe ao menos um número de dias');
+    commit('Intervalos de revisão salvos', st => { st.settings.reviewDays = [...new Set(days)]; });
+  }
+});
+dlg.addEventListener('close', () => { onSubmit = null; });
+$('#toastUndo').addEventListener('click', () => { $('#toast').classList.remove('show'); undo(); });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !dlg.open) { e.preventDefault(); undo(); }
+});
+window.addEventListener('hashchange', render);
+window.addEventListener('online', () => { if (Sync.ready) syncNow(); });
+window.addEventListener('offline', () => { if (Sync.ready) setStatus('offline'); });
+document.addEventListener('visibilitychange', () => { if (Sync.ready) syncNow(); }); // ao voltar: busca; ao sair: envia
+setInterval(() => { if (Sync.ready && document.visibilityState !== 'hidden') syncNow(); }, 120000);
+// atualiza a data se o app ficar aberto de um dia para o outro
+let lastDay = today();
+setInterval(() => { if (today() !== lastDay) { lastDay = today(); if (!dlg.open) render(); } }, 60000);
+
+/* ===================== início ===================== */
+async function start(hotData) {
+  let d = null;
+  try { d = await Store.load(); } catch (e) { console.error(e); }
+  if (!d && hotData && hotData.app === 'app-estudos') d = hotData;
+  S = normalize(d);
+  await Sync.init();
+  try { if (Store.mode !== 'memória' && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  render();
+  if (Sync.ready) syncNow();
+  try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+  window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow }; // usado nos testes
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => S);
+if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
+}
+</script>
+</body>
+</html>
