@@ -125,6 +125,28 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
 .vers li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .vers li:last-child{border-bottom:0}
 .vers .info{flex:1;line-height:1.3}
+/* ciclo de estudo */
+.cyi{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px;border:1px solid var(--line);border-left:5px solid var(--c,#888);border-radius:10px;background:var(--card);margin-bottom:8px}
+.cyi.next{box-shadow:0 0 0 2px var(--acc)}
+.cyi .info{flex:1 1 170px}
+.cyi .nm{font-weight:650;line-height:1.25}
+.cyi.full .nm{color:var(--soft)}
+.cyi .s{font-size:13px;color:var(--soft);line-height:1.3}
+.cyi .parts{display:flex;flex-wrap:wrap;gap:6px}
+.pchk{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px 5px 6px;min-height:40px;font-weight:600;font-size:14px;white-space:nowrap}
+.pchk:hover{border-color:var(--acc)}
+.pchk .bx{width:24px;height:24px;border-radius:50%;border:2px solid var(--soft);display:grid;place-items:center;font-size:13px;font-weight:800;color:transparent;flex:none}
+.pchk[aria-pressed=true]{border-color:var(--acc);background:var(--chip)}
+.pchk[aria-pressed=true] .bx{background:var(--acc);border-color:var(--acc);color:#fff}
+.cyhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:10px}
+.cyhead h3{margin:0}
+.counter{display:flex;align-items:center;gap:8px}
+.counter .num{font-size:46px;font-weight:800;line-height:1;min-width:64px;text-align:center;border:0;background:none;color:var(--ink);border-radius:10px;padding:2px 6px}
+.counter .num:hover{background:var(--chip)}
+.counter .btn{min-width:44px;padding:6px 0;font-size:20px}
+.hist{list-style:none;padding:0;margin:0}
+.hist li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.hist li:last-child{border-bottom:0}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
 </style>
 </head>
@@ -136,6 +158,7 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
       <div class="row" style="align-items:end"><button type="button" id="syncPill" class="chip" data-act="syncpill" hidden></button><div class="today" id="hojeData"></div></div>
     </div>
     <nav id="nav" aria-label="Seções">
+      <a href="#ciclo" data-v="ciclo">Ciclo de estudo</a>
       <a href="#hoje" data-v="hoje">Hoje</a>
       <a href="#cronograma" data-v="cronograma">Cronograma</a>
       <a href="#materias" data-v="materias">Matérias</a>
@@ -174,24 +197,66 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 /* ===================== dados ===================== */
 // Estrutura pensada para as próximas fases: anotações, flashcards, questões e
 // tentativas vão se ligar a subjectId e topicId.
-const SCHEMA = 1;
-const APP_VERSION = '1.1.0';
+// Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
+// cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
+const SCHEMA = 2;
+const APP_VERSION = '1.2.0';
+const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
+const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
   app: 'app-estudos', version: SCHEMA,
   subjects: [],   // {id, name, color, order, createdAt}
   topics: [],     // {id, subjectId, title, order, studiedAt, reviews:[datas], createdAt}
   slots: [],      // cronograma semanal: {id, weekday 0-6, subjectId, topicId, kind:'estudo'|'revisao', minutes, order}
-  checkins: [],   // {id, date, slotId, subjectId, subjectName, topicId, topicTitle, kind, minutes, at, autoStudied, autoReview}
-  settings: { reviewDays: [1, 7, 30], lastBackup: null },
+  checkins: [],   // {id, date, slotId, subjectId, subjectName, topicId, topicTitle, kind, minutes, at, autoStudied, autoReview, cycleItemId?, cyclePart?}
+  // ciclo de estudo: blocos com matérias; cada matéria tem a parte principal (minutes) e, se houver, as questões (qMinutes)
+  cycleBlocks: [],  // {id, name, kind:'estudo'|'revisao', order}
+  cycleItems: [],   // {id, blockId, name, minutes, qMinutes, order}
+  cycleChecks: [],  // marcações do ciclo atual: {id, itemId, part:'main'|'q', date, at, checkinId}
+  cycleHistory: [], // ciclos concluídos: {id, number, date, done, total}
+  settings: { reviewDays: [1, 7, 30], lastBackup: null, cycleCount: 0 },
   notes: [], cards: [], questions: [], attempts: [] // fases 2 a 4
 });
+// Ciclo atual do Mateus (dados iniciais da migração). Os ids são fixos para que dois
+// computadores que migrem ao mesmo tempo gerem exatamente os mesmos registros.
+const CYCLE_SEED = {
+  count: 19,
+  blocks: [
+    ['cb-e1', 'Bloco de estudo 1', 'estudo', ['Língua Portuguesa', 'Direito Constitucional', 'Informática', 'Seguridade Social', 'Inglês'], 4],
+    ['cb-e2', 'Bloco de estudo 2', 'estudo', ['Língua Portuguesa', 'Direito Administrativo', 'Matemática', 'Seguridade Social', 'Inglês'], 3],
+    ['cb-r1', 'Bloco de revisão 1', 'revisao', ['Informática', 'Seguridade Social', 'Língua Portuguesa', 'Direito Constitucional', 'Inglês'], 2],
+    ['cb-r2', 'Bloco de revisão 2', 'revisao', ['Matemática', 'Seguridade Social', 'Língua Portuguesa', 'Direito Administrativo', 'Inglês'], 0]
+  ]
+};
+function cycleSeed(withChecks = true, prefix = '') {
+  const out = { cycleBlocks: [], cycleItems: [], cycleChecks: [], cycleHistory: [] };
+  CYCLE_SEED.blocks.forEach(([bid, name, kind, items, done], bi) => {
+    const id = prefix ? prefix + bid : bid;
+    out.cycleBlocks.push({ id, name, kind, order: bi + 1 });
+    items.forEach((n, i) => {
+      const iid = `${prefix}ci-${bid.slice(3)}-${i + 1}`;
+      out.cycleItems.push({ id: iid, blockId: id, name: n, minutes: 60, qMinutes: kind === 'estudo' ? 30 : 0, order: i + 1 });
+      if (withChecks && i < done) for (const part of kind === 'estudo' ? ['main', 'q'] : ['main'])
+        out.cycleChecks.push({ id: `ck-seed-${iid}-${part}`, itemId: iid, part, date: null, at: null, checkinId: null });
+    });
+  });
+  return out;
+}
 function normalize(d) {
   const base = empty();
   if (!d || typeof d !== 'object') return base;
+  const from = Number(d.version) || 1;
   const out = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) } };
-  for (const k of ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts']) if (!Array.isArray(out[k])) out[k] = [];
+  for (const k of ALL_COLS) if (!Array.isArray(out[k])) out[k] = [];
   out.topics.forEach(t => { if (!Array.isArray(t.reviews)) t.reviews = []; if (t.studiedAt === undefined) t.studiedAt = null; });
   if (!Array.isArray(out.settings.reviewDays)) out.settings.reviewDays = base.settings.reviewDays;
+  // migração 1 → 2: sem dados de ciclo salvos, começa com o ciclo atual (19 ciclos e as marcações de hoje)
+  if (from < 2 && !CYCLE_COLS.some(k => Array.isArray(d[k]) && d[k].length)) {
+    Object.assign(out, cycleSeed(true));
+    if (!(d.settings && Number.isFinite(+d.settings.cycleCount) && +d.settings.cycleCount > 0)) out.settings.cycleCount = CYCLE_SEED.count;
+  }
+  out.settings.cycleCount = Math.max(0, Math.round(+out.settings.cycleCount || 0));
+  out.cycleItems.forEach(x => { x.minutes = Math.max(0, +x.minutes || 0); x.qMinutes = Math.max(0, +x.qMinutes || 0); });
   out.app = 'app-estudos'; out.version = SCHEMA;
   return out;
 }
@@ -282,11 +347,14 @@ function undo() {
 // Mudanças em itens diferentes se juntam sozinhas; se o mesmo campo do mesmo item mudou
 // dos dois lados, o app pergunta qual versão fica. Nada é sobrescrito sem o "sha" atual.
 const GH = 'https://api.github.com', GHK = 'app-estudos:github', GHT = 'app-estudos:github-chave';
-const COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts'];
+const COLS = ALL_COLS;
 const stable = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, y) => (o[y] = x[y], o), {}) : x);
 const same = (a, b) => stable(a) === stable(b);
 const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
-const isEmptyState = st => COLS.every(c => !st[c].length);
+// "vazio" = nada além do ciclo inicial intocado (que todo navegador novo recebe igual)
+const cyclePart = st => ({ ...Object.fromEntries(CYCLE_COLS.map(c => [c, st[c]])), n: st.settings.cycleCount });
+const isEmptyState = st => COLS.every(c => CYCLE_COLS.includes(c) || !st[c].length) &&
+  (CYCLE_COLS.every(c => !st[c].length) || same(cyclePart(st), cyclePart(normalize({ app: 'app-estudos', version: 1 }))));
 const toB64 = s => { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
 const fromB64 = s => { const bin = atob(String(s).replace(/\s/g, '')); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return new TextDecoder().decode(b); };
 
@@ -499,12 +567,13 @@ async function runSync() {
 }
 
 /* ---- conflitos ---- */
-const FIELD = { name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões' };
+const FIELD = { name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
 function conflictLabel(c, st) {
-  if (c.col === 'settings') return 'Ajustes · ' + (FIELD[c.field] || c.field);
+  if (c.col === 'settings') return (c.field === 'cycleCount' ? 'Ciclo de estudo · ' : 'Ajustes · ') + (FIELD[c.field] || c.field);
   const x = st[c.col].find(y => y.id === c.id) || {};
   const sn = id => ((st.subjects.find(y => y.id === id) || {}).name || 'matéria');
-  const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}` }[c.col] || 'Item';
+  const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}`,
+    cycleBlocks: `Ciclo · ${x.name}`, cycleItems: `Ciclo · ${x.name}`, cycleChecks: 'Ciclo · marcação', cycleHistory: `Ciclo nº ${x.number} concluído` }[c.col] || 'Item';
   return `${what} · ${FIELD[c.field] || c.field}`;
 }
 function showVal(c, v, st) {
@@ -514,6 +583,8 @@ function showVal(c, v, st) {
   if (c.field === 'weekday') return DOWL[v];
   if (c.field === 'kind') return v === 'revisao' ? 'Revisão' : 'Estudo';
   if (c.field === 'topicId') return ((st.topics.find(t => t.id === v) || {}).title || 'outro tópico');
+  if (c.field === 'blockId') return ((st.cycleBlocks.find(b => b.id === v) || {}).name || 'outro bloco');
+  if (c.field === 'part') return v === 'q' ? 'questões' : 'estudo';
   if (c.field === 'subjectId') return ((st.subjects.find(t => t.id === v) || {}).name || 'outra matéria');
   if (Array.isArray(v)) return v.join(', ');
   return String(v);
@@ -838,6 +909,7 @@ function undoCheckin(c) {
       if (x && c.autoStudied && x.studiedAt === c.date && !x.reviews.length) x.studiedAt = null;
       if (x && c.autoReview) { const i = x.reviews.lastIndexOf(c.date); if (i >= 0) x.reviews.splice(i, 1); }
       st.checkins = st.checkins.filter(y => y.id !== c.id);
+      st.cycleChecks = st.cycleChecks.filter(k => k.checkinId !== c.id); // tira também a marcação do ciclo
     });
   });
 }
@@ -861,8 +933,8 @@ function extraHTML(c) {
   const s = subj(c.subjectId);
   return `<div class="block" style="--c:${s ? s.color : '#888'}">
     <button class="check done" data-act="uncheckx" data-id="${c.id}" aria-label="Desfazer registro" title="Desfazer registro">✓</button>
-    <div class="info"><div class="t">${esc(s ? s.name : c.subjectName)} <span class="chip">avulso</span></div>
-    <div class="s">${c.kind === 'revisao' ? 'Revisão' : 'Estudo'} · ${hm(c.minutes)}${c.topicTitle ? ' · ' + esc(c.topicTitle) : ''}</div></div></div>`;
+    <div class="info"><div class="t">${esc(s ? s.name : c.subjectName)} <span class="chip">${c.cycleItemId ? 'ciclo' : 'avulso'}</span></div>
+    <div class="s">${c.cyclePart === 'q' ? 'Questões' : c.kind === 'revisao' ? 'Revisão' : 'Estudo'} · ${hm(c.minutes)}${c.topicTitle ? ' · ' + esc(c.topicTitle) : ''}</div></div></div>`;
 }
 function emptyStart() {
   return `<div class="card empty"><h2>Vamos montar seus estudos</h2>
@@ -880,6 +952,190 @@ function backupBanner() {
   const days = lb ? Math.floor((parse(today()) - parse(lb.slice(0, 10))) / 864e5) : null;
   if (days !== null && days < 7) return '';
   return `<div class="banner"><span>${lb ? `Seu último backup foi há ${days} dias.` : 'Você ainda não fez nenhum backup.'} Os dados ficam só neste navegador, então vale guardar uma cópia.</span><a class="btn sm" href="#ajustes">Fazer backup agora</a></div>`;
+}
+
+/* ===================== ciclo de estudo ===================== */
+let cycleEdit = false;
+const normName = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const subjByName = n => S.subjects.find(s => normName(s.name) === normName(n));
+const cyBlocks = () => [...S.cycleBlocks].sort((a, b) => a.order - b.order);
+const cyItemsOf = bid => S.cycleItems.filter(x => x.blockId === bid).sort((a, b) => a.order - b.order);
+const cyBlock = id => S.cycleBlocks.find(b => b.id === id);
+const cyItem = id => S.cycleItems.find(x => x.id === id);
+const cyParts = x => x.qMinutes > 0 ? ['main', 'q'] : ['main'];
+const cyCheck = (itemId, part) => S.cycleChecks.find(k => k.itemId === itemId && k.part === part);
+const cyMin = (x, part) => part === 'q' ? x.qMinutes : x.minutes;
+function cyColor(name) {
+  const s = subjByName(name); if (s) return s.color;
+  let h = 0; for (const ch of normName(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+function cyPartLabel(x, part) {
+  if (part === 'q') return 'Questões ' + hm(x.qMinutes);
+  const b = cyBlock(x.blockId);
+  return (b && b.kind === 'revisao' ? 'Revisão ' : 'Estudo ') + hm(x.minutes);
+}
+function cyStats() {
+  let total = 0, done = 0, tMin = 0, dMin = 0, next = null;
+  for (const b of cyBlocks()) for (const x of cyItemsOf(b.id)) {
+    let full = true;
+    for (const p of cyParts(x)) {
+      total++; tMin += cyMin(x, p);
+      if (cyCheck(x.id, p)) { done++; dMin += cyMin(x, p); } else full = false;
+    }
+    if (!full && !next) next = x;
+  }
+  return { total, done, tMin, dMin, next };
+}
+function cyToggle(itemId, part) {
+  const x = cyItem(itemId); if (!x) return;
+  const b = cyBlock(x.blockId) || { kind: 'estudo' };
+  const has = cyCheck(itemId, part);
+  const what = `${x.name} (${part === 'q' ? 'questões' : b.kind === 'revisao' ? 'revisão' : 'estudo'})`;
+  if (has) {
+    commit(`Ciclo: ${what} desmarcado`, st => {
+      const gone = st.cycleChecks.filter(k => k.itemId === itemId && k.part === part);
+      const cids = new Set(gone.map(k => k.checkinId).filter(Boolean));
+      st.cycleChecks = st.cycleChecks.filter(k => !gone.includes(k));
+      st.checkins = st.checkins.filter(c => !cids.has(c.id));
+    });
+    return;
+  }
+  commit(`Ciclo: ${what} feito`, st => {
+    const day = today(), at = new Date().toISOString(), s = subjByName(x.name);
+    // também vira um registro de estudo do dia (entra em "Hoje", nas horas da semana e nos dias seguidos)
+    const c = { id: uid('c'), date: day, slotId: null, subjectId: s ? s.id : null, subjectName: x.name, topicId: null, topicTitle: null,
+      kind: b.kind === 'revisao' ? 'revisao' : 'estudo', minutes: cyMin(x, part), at, autoStudied: false, autoReview: false, cycleItemId: x.id, cyclePart: part };
+    st.checkins.push(c);
+    st.cycleChecks.push({ id: uid('k'), itemId, part, date: day, at, checkinId: c.id });
+  });
+}
+function cyFinish() {
+  const st0 = cyStats(), n = S.settings.cycleCount + 1;
+  const missing = st0.total - st0.done;
+  confirmBox(`Concluir o ciclo ${n}?`, `O número de ciclos passa de ${S.settings.cycleCount} para ${n} e todas as marcações são limpas para você começar o próximo ciclo.${missing ? ` Ainda faltam ${missing} de ${st0.total} etapas neste ciclo.` : ''} O que você estudou continua registrado no histórico de estudos.`, 'Concluir ciclo', () => {
+    commit(`Ciclo ${n} concluído`, st => {
+      st.cycleHistory.push({ id: uid('h'), number: n, date: today(), done: st0.done, total: st0.total });
+      st.settings.cycleCount = n;
+      st.cycleChecks = [];
+    });
+  }, false);
+}
+function dlgCycleCount() {
+  openDialog(`<h3>Número de ciclos</h3>
+    <div class="field"><label for="cy-n">Ciclos</label><input type="number" id="cy-n" name="n" min="0" max="9999" step="1" value="${S.settings.cycleCount}" autofocus></div>
+    <p class="muted small">Mudar o número à mão não mexe nas marcações nem no histórico.</p>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Salvar</button></div>`,
+  d => {
+    const n = Math.round(+d.n);
+    if (!Number.isFinite(n) || n < 0) { toast('Use um número igual ou maior que zero'); return false; }
+    commit(`Número de ciclos: ${n}`, st => { st.settings.cycleCount = n; });
+  });
+}
+function dlgCycleItem(x, blockId) {
+  if (!S.cycleBlocks.length) { toast('Crie um bloco primeiro'); return; }
+  const isNew = !x, bid = x ? x.blockId : (blockId || cyBlocks()[0].id);
+  const names = [...new Set([...S.subjects.map(s => s.name), ...S.cycleItems.map(i => i.name)])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  openDialog(`<h3>${isNew ? 'Nova matéria no ciclo' : 'Editar matéria do ciclo'}</h3>
+    <div class="field"><label for="cy-name">Matéria</label><input type="text" id="cy-name" name="name" list="cy-names" required maxlength="80" value="${esc(x ? x.name : '')}" autofocus placeholder="Ex.: Língua Portuguesa">
+      <datalist id="cy-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+    <div class="field"><label for="cy-b">Bloco</label><select id="cy-b" name="blockId">${cyBlocks().map(b => `<option value="${b.id}" ${b.id === bid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+    <div class="grid g2" style="gap:0 14px">
+      <div class="field"><label for="cy-m">Minutos de estudo ou revisão</label><input type="number" id="cy-m" name="minutes" min="0" max="720" step="5" value="${x ? x.minutes : 60}"></div>
+      <div class="field"><label for="cy-q">Minutos de questões</label><input type="number" id="cy-q" name="qMinutes" min="0" max="720" step="5" value="${x ? x.qMinutes : ((cyBlock(bid) || {}).kind === 'revisao' ? 0 : 30)}"></div>
+    </div>
+    <p class="muted small">Com 0 minutos de questões, a matéria fica com uma marcação só.</p>
+    <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelitem" data-id="${x.id}" style="margin-right:auto">Tirar do ciclo</button>`}
+      <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Adicionar' : 'Salvar'}</button></div>`,
+  d => {
+    const name = String(d.name || '').trim(); if (!name) return false;
+    const rec = { name, blockId: cyBlock(d.blockId) ? d.blockId : bid, minutes: Math.max(0, Math.min(720, Math.round(+d.minutes || 0))), qMinutes: Math.max(0, Math.min(720, Math.round(+d.qMinutes || 0))) };
+    if (!rec.minutes && !rec.qMinutes) { toast('Coloque os minutos de estudo ou de questões'); return false; }
+    const lastOrder = b => Math.max(0, ...S.cycleItems.filter(i => i.blockId === b && (!x || i.id !== x.id)).map(i => i.order)) + 1;
+    if (isNew) commit(`Ciclo: ${name} adicionada`, st => st.cycleItems.push({ id: uid('ci'), ...rec, order: lastOrder(rec.blockId) }));
+    else commit(`Ciclo: ${name} atualizada`, st => {
+      const y = st.cycleItems.find(i => i.id === x.id); if (!y) return;
+      if (y.blockId !== rec.blockId) y.order = lastOrder(rec.blockId);
+      Object.assign(y, rec);
+      if (!y.qMinutes) st.cycleChecks = st.cycleChecks.filter(k => !(k.itemId === y.id && k.part === 'q'));
+    });
+  });
+}
+function dlgCycleBlock(b) {
+  const isNew = !b;
+  openDialog(`<h3>${isNew ? 'Novo bloco' : 'Editar bloco'}</h3>
+    <div class="field"><label for="cyb-n">Nome</label><input type="text" id="cyb-n" name="name" required maxlength="60" value="${esc(b ? b.name : `Bloco ${S.cycleBlocks.length + 1}`)}" autofocus></div>
+    <div class="field"><label>Tipo</label><div class="radios">
+      <label><input type="radio" name="kind" value="estudo" ${!b || b.kind === 'estudo' ? 'checked' : ''}> Estudo</label>
+      <label><input type="radio" name="kind" value="revisao" ${b && b.kind === 'revisao' ? 'checked' : ''}> Revisão</label></div></div>
+    <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelblock" data-id="${b.id}" style="margin-right:auto">Excluir bloco</button>`}
+      <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar bloco' : 'Salvar'}</button></div>`,
+  d => {
+    const name = String(d.name || '').trim(); if (!name) return false;
+    const kind = d.kind === 'revisao' ? 'revisao' : 'estudo';
+    if (isNew) commit(`Ciclo: bloco “${name}” criado`, st => st.cycleBlocks.push({ id: uid('cb'), name, kind, order: Math.max(0, ...st.cycleBlocks.map(x => x.order)) + 1 }));
+    else commit(`Ciclo: bloco “${name}” atualizado`, st => Object.assign(st.cycleBlocks.find(x => x.id === b.id), { name, kind }));
+  });
+}
+function cyMove(col, id, dir) {
+  const list = col === 'cycleBlocks' ? cyBlocks() : cyItemsOf((cyItem(id) || {}).blockId);
+  const i = list.findIndex(x => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  commit(null, st => { const a = st[col].find(x => x.id === id), o = st[col].find(x => x.id === list[j].id); [a.order, o.order] = [o.order, a.order]; });
+}
+function viewCiclo() {
+  const blocks = cyBlocks(), st = cyStats(), n = S.settings.cycleCount;
+  const top = `
+  <div class="row between" style="margin-bottom:14px">
+    <div><h2>Ciclo de estudo</h2><p class="muted" style="margin:0">Marque cada parte quando estudar. No fim, conclua o ciclo para começar o próximo.</p></div>
+    <button class="btn sm" data-act="cyedit" aria-pressed="${cycleEdit}">${cycleEdit ? 'Pronto' : 'Editar ciclo'}</button>
+  </div>
+  <section class="grid g3" style="margin-bottom:16px">
+    <div class="card"><div class="muted small">Ciclos</div>
+      <div class="counter"><button class="btn" data-act="cycount" data-n="-1" aria-label="Diminuir um ciclo" ${n ? '' : 'disabled'}>−</button>
+      <button class="num" data-act="cycountedit" aria-label="Editar o número de ciclos: ${n}" title="Editar o número">${n}</button>
+      <button class="btn" data-act="cycount" data-n="1" aria-label="Somar um ciclo">+</button></div>
+      <p class="muted small" style="margin:6px 0 0">Toque no número para digitar outro.</p></div>
+    <div class="card"><div class="row between"><span class="muted small">Ciclo atual</span><span class="chip ${st.total && st.done === st.total ? 'ok' : ''}">${st.done} de ${st.total} etapas</span></div>
+      <div class="stat" style="margin:6px 0 10px">${pct(st.done, st.total)}%</div>${bar(pct(st.done, st.total), 'var(--acc)')}
+      <p class="muted small" style="margin:8px 0 0">${hm(st.dMin)} feitas de ${hm(st.tMin)}</p></div>
+    <div class="card"><div class="muted small">Próxima</div>
+      ${st.next ? `<div style="font-size:20px;font-weight:700;line-height:1.2;margin:6px 0 2px">${esc(st.next.name)}</div><p class="muted small">${esc((cyBlock(st.next.blockId) || {}).name || '')}</p>`
+        : `<div style="font-size:20px;font-weight:700;margin:6px 0 2px">${st.total ? 'Ciclo completo' : 'Nada no ciclo'}</div><p class="muted small">${st.total ? 'Conclua para começar o próximo.' : ''}</p>`}
+      <button class="btn ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div>
+  </section>`;
+  if (!blocks.length) return storageBanner() + top + `<div class="card empty"><h2>Seu ciclo está vazio</h2>
+    <p class="muted">Crie os blocos e coloque as matérias, ou comece pelo modelo com os blocos de estudo e de revisão.</p>
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="cyaddblock">Criar bloco</button><button class="btn" data-act="cymodel">Usar o modelo</button></div></div>`;
+  const nextId = st.next && st.next.id;
+  const blockCards = blocks.map((b, bi) => {
+    const items = cyItemsOf(b.id);
+    const parts = items.reduce((a, x) => a + cyParts(x).length, 0), dn = items.reduce((a, x) => a + cyParts(x).filter(p => cyCheck(x.id, p)).length, 0);
+    return `<section class="card" aria-label="${esc(b.name)}">
+      <div class="cyhead"><h3>${esc(b.name)}</h3><div class="row">
+        <span class="chip">${b.kind === 'revisao' ? 'Revisão' : 'Estudo'}</span><span class="chip ${parts && dn === parts ? 'ok' : ''}">${dn}/${parts}</span>
+        ${cycleEdit ? `<button class="ic" data-act="cyblkup" data-id="${b.id}" aria-label="Mover bloco para cima" ${bi === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cyblkdown" data-id="${b.id}" aria-label="Mover bloco para baixo" ${bi === blocks.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyeditblock" data-id="${b.id}" aria-label="Editar bloco ${esc(b.name)}">✎</button>` : ''}
+      </div></div>
+      ${items.length ? items.map((x, i) => {
+        const ps = cyParts(x), full = ps.every(p => cyCheck(x.id, p));
+        return `<div class="cyi ${full ? 'full' : ''} ${x.id === nextId ? 'next' : ''}" style="--c:${cyColor(x.name)}">
+          <div class="info"><div class="nm">${esc(x.name)}${x.id === nextId ? ' <span class="chip">próxima</span>' : ''}</div>
+            <div class="s">${hm(x.minutes)}${x.qMinutes ? ' + ' + hm(x.qMinutes) + ' de questões' : ''}</div></div>
+          <div class="parts">${ps.map(p => { const k = cyCheck(x.id, p), lbl = cyPartLabel(x, p);
+            return `<button class="pchk" data-act="cychk" data-id="${x.id}" data-part="${p}" aria-pressed="${!!k}" title="${k ? (k.date ? 'Feito em ' + fmt(k.date) + '. Toque para desmarcar' : 'Feito. Toque para desmarcar') : 'Marcar como feito'}" aria-label="${esc(x.name)}: ${esc(lbl)}"><span class="bx">✓</span>${esc(lbl)}</button>`; }).join('')}</div>
+          ${cycleEdit ? `<div class="row" style="gap:0"><button class="ic" data-act="cyup" data-id="${x.id}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cydown" data-id="${x.id}" aria-label="Mover para baixo" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyedititem" data-id="${x.id}" aria-label="Editar ${esc(x.name)}">✎</button></div>` : ''}
+        </div>`; }).join('') : '<p class="muted">Nenhuma matéria neste bloco.</p>'}
+      ${cycleEdit ? `<button class="add" data-act="cyadditem" data-id="${b.id}">+ matéria</button>` : ''}
+    </section>`;
+  }).join('');
+  const hist = [...S.cycleHistory].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.number - a.number);
+  return storageBanner() + top + `<div class="grid g2">${blockCards}</div>
+  ${cycleEdit ? '<div class="sp"></div><button class="add" data-act="cyaddblock">+ bloco</button>' : ''}
+  <div class="sp"></div>
+  <section class="card"><h3>Ciclos concluídos</h3>
+    ${hist.length ? `<ul class="hist">${hist.slice(0, 12).map(h => `<li><span><b>Ciclo ${h.number}</b> <span class="muted small">${h.done === h.total ? 'completo' : `${h.done} de ${h.total} etapas`}</span></span><span class="muted">${h.date ? fmt(h.date) + '/' + h.date.slice(0, 4) : ''}</span></li>`).join('')}</ul>${hist.length > 12 ? `<p class="muted small">E mais ${hist.length - 12}.</p>` : ''}`
+      : '<p class="muted">Quando você concluir um ciclo pelo botão “Concluir ciclo”, ele aparece aqui com a data.</p>'}
+  </section>`;
 }
 
 /* ===================== telas ===================== */
@@ -1016,7 +1272,7 @@ function viewMateria(id) {
 }
 
 function viewAjustes() {
-  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma e ${S.checkins.length} check-ins`;
+  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma, ${S.checkins.length} check-ins e ${S.cycleItems.length} matérias no ciclo (${S.settings.cycleCount} ciclos)`;
   const modeTxt = { indexeddb: 'Salvo neste navegador (IndexedDB).', localstorage: 'Salvo neste navegador (armazenamento local).', 'memória': 'Não está salvando nesta visualização. Baixe o arquivo para uso offline.' }[Store.mode];
   return storageBanner() + `
   <div class="grid g2">
@@ -1043,11 +1299,11 @@ function viewAjustes() {
     </section>
     <section class="card">
       <h2>Começar de novo</h2>
-      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma e check-ins em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma e check-ins deste navegador. Faça um backup antes.'}</p>
+      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma, check-ins e o ciclo em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma, check-ins e o ciclo deste navegador. Faça um backup antes.'}</p>
       <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
     </section>
   </div>
-  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (matérias, tópicos, cronograma, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
 }
 
 function syncCard() {
@@ -1087,7 +1343,7 @@ function syncCard() {
 function currentView() {
   const h = location.hash.slice(1);
   if (h.startsWith('materia-')) return ['materias', h.slice(8)];
-  return [['hoje', 'cronograma', 'materias', 'ajustes'].includes(h) ? h : 'hoje', null];
+  return [['ciclo', 'hoje', 'cronograma', 'materias', 'ajustes'].includes(h) ? h : 'ciclo', null];
 }
 let lastView = '';
 function render() {
@@ -1097,7 +1353,7 @@ function render() {
   const key = v + (id || '');
   if (key !== lastView) topicFilter = 'todos';
   const y = window.scrollY;
-  app.innerHTML = id ? viewMateria(id) : { hoje: viewHoje, cronograma: viewCronograma, materias: viewMaterias, ajustes: viewAjustes }[v]();
+  app.innerHTML = id ? viewMateria(id) : { ciclo: viewCiclo, hoje: viewHoje, cronograma: viewCronograma, materias: viewMaterias, ajustes: viewAjustes }[v]();
   if (key === lastView) window.scrollTo(0, y); else window.scrollTo(0, 0);
   if (v === 'ajustes' && Sync.on && versions && key === lastView) renderVersions();
   if (key !== lastView) versions = null;
@@ -1212,7 +1468,26 @@ document.addEventListener('click', e => {
     case 'leave': askLeave(); break;
     case 'loadvers': loadVersions(); break;
     case 'restorever': restoreVersion(el.dataset.sha); break;
-    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma e check-ins deste navegador serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
+    case 'cychk': cyToggle(id, el.dataset.part === 'q' ? 'q' : 'main'); break;
+    case 'cycount': { const d = +el.dataset.n, n = Math.max(0, S.settings.cycleCount + d); commit(`Número de ciclos: ${n}`, st => { st.settings.cycleCount = n; }); break; }
+    case 'cycountedit': dlgCycleCount(); break;
+    case 'cyfinish': cyFinish(); break;
+    case 'cyedit': cycleEdit = !cycleEdit; render(); break;
+    case 'cyadditem': dlgCycleItem(null, id); break;
+    case 'cyedititem': dlgCycleItem(cyItem(id)); break;
+    case 'cyup': case 'cydown': cyMove('cycleItems', id, a === 'cyup' ? -1 : 1); break;
+    case 'cyblkup': case 'cyblkdown': cyMove('cycleBlocks', id, a === 'cyblkup' ? -1 : 1); break;
+    case 'cyaddblock': dlgCycleBlock(null); break;
+    case 'cyeditblock': dlgCycleBlock(cyBlock(id)); break;
+    case 'cydelitem': { const x = cyItem(id); closeDialog(); if (!x) break;
+      commit(`Ciclo: ${x.name} tirada do ciclo`, st => { st.cycleItems = st.cycleItems.filter(i => i.id !== id); st.cycleChecks = st.cycleChecks.filter(k => k.itemId !== id); }); break; }
+    case 'cydelblock': { const b = cyBlock(id); if (!b) break; const k = cyItemsOf(id).length;
+      confirmBox('Excluir bloco?', `“${b.name}”${k ? ` e as ${k} matérias dele saem` : ' sai'} do ciclo. O que você já estudou continua no histórico de estudos.`, 'Excluir bloco', () => {
+        commit(`Ciclo: bloco “${b.name}” excluído`, st => { const ids = new Set(st.cycleItems.filter(i => i.blockId === id).map(i => i.id));
+          st.cycleBlocks = st.cycleBlocks.filter(x => x.id !== id); st.cycleItems = st.cycleItems.filter(i => !ids.has(i.id)); st.cycleChecks = st.cycleChecks.filter(c => !ids.has(c.itemId)); });
+      }); break; }
+    case 'cymodel': commit('Ciclo criado a partir do modelo', st => { const m = cycleSeed(false, uid('m') + '-'); st.cycleBlocks.push(...m.cycleBlocks); st.cycleItems.push(...m.cycleItems); }); break;
+    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins e o ciclo de estudo serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
       commit('Todos os dados foram apagados', st => { const nd = empty(); Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
     }); break;
   }
@@ -1291,7 +1566,7 @@ async function start(hotData) {
   let d = null;
   try { d = await Store.load(); } catch (e) { console.error(e); }
   if (!d && hotData && hotData.app === 'app-estudos') d = hotData;
-  S = normalize(d);
+  S = normalize(d || { app: 'app-estudos', version: 1 }); // navegador novo começa com o ciclo atual
   await Sync.init();
   try { if (Store.mode !== 'memória' && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   render();
