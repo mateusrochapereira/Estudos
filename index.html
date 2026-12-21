@@ -270,7 +270,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -282,7 +282,7 @@ const empty = () => ({
   // ciclo de estudo: blocos com matérias; cada matéria tem a parte principal (minutes) e, se houver, as questões (qMinutes)
   cycleBlocks: [],  // {id, name, kind:'estudo'|'revisao', order}
   cycleItems: [],   // {id, blockId, name, minutes, qMinutes, order}
-  cycleChecks: [],  // marcações do ciclo atual: {id, itemId, part:'main'|'q', date, at, checkinId}
+  cycleChecks: [],  // marcações do ciclo atual: {id, itemId, part:'main'|'q', date, at, checkinId, minutes?} (minutes = tempo que estudou; 1.7.0)
   cycleHistory: [], // ciclos concluídos: {id, number, date, done, total}
   settings: { reviewDays: [1, 7, 30], lastBackup: null, cycleCount: 0 },
   // fase 2 (app 1.3.0), sem mudar o formato: os campos novos ficam dentro das listas que já existiam
@@ -1054,10 +1054,11 @@ function cyColor(name) {
   let h = 0; for (const ch of normName(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return COLORS[h % COLORS.length];
 }
-function cyPartLabel(x, part) {
-  if (part === 'q') return 'Questões ' + hm(x.qMinutes);
-  const b = cyBlock(x.blockId);
-  return (b && b.kind === 'revisao' ? 'Revisão ' : 'Estudo ') + hm(x.minutes);
+// tempo que conta de uma marcação: o informado pelo usuário; nas antigas sem tempo, a meta
+const cyDoneMin = (x, part, k) => k && Number.isFinite(k.minutes) ? k.minutes : cyMin(x, part);
+const cyPartName = (x, part) => part === 'q' ? 'Questões' : ((cyBlock(x.blockId) || {}).kind === 'revisao' ? 'Revisão' : 'Estudo');
+function cyPartLabel(x, part, k) { // sem tempo fixo: mostra o tempo informado depois de marcar
+  return cyPartName(x, part) + (k && Number.isFinite(k.minutes) ? ' ' + hm(k.minutes) : '');
 }
 function cyStats() {
   // next = matéria seguinte (blocos de estudo); nextRev = revisão seguinte (blocos de revisão)
@@ -1067,34 +1068,63 @@ function cyStats() {
     if (b.kind === 'revisao') hasRev = true;
     for (const p of cyParts(x)) {
       total++; tMin += cyMin(x, p);
-      if (cyCheck(x.id, p)) { done++; dMin += cyMin(x, p); } else full = false;
+      const k = cyCheck(x.id, p);
+      if (k) { done++; dMin += cyDoneMin(x, p, k); } else full = false;
     }
     if (!full && b.kind === 'revisao' && !nextRev) nextRev = x;
     if (!full && b.kind !== 'revisao' && !next) next = x;
   }
   return { total, done, tMin, dMin, next, nextRev, hasRev };
 }
-function cyToggle(itemId, part) {
+function cyToggle(itemId, part) { // abre a pergunta do tempo; marcar, mudar o tempo ou desmarcar
+  const x = cyItem(itemId); if (!x) return;
+  const k = cyCheck(itemId, part), nm = cyPartName(x, part).toLowerCase();
+  const m0 = k ? cyDoneMin(x, part, k) : cyMin(x, part);
+  const q = { estudo: 'estudou', 'revisão': 'revisou', 'questões': 'fez questões' }[nm];
+  openDialog(`<h3>${esc(x.name)} · ${nm}</h3>
+    <p class="muted">${k ? (k.date ? `Marcado em ${fmt(k.date)}. ` : 'Marcado. ') + 'Você pode corrigir o tempo ou desmarcar.' : `Quanto tempo você ${q}?`}</p>
+    <div class="row" style="align-items:end;flex-wrap:nowrap">
+      <div class="field" style="flex:1"><label for="cy-h">Horas</label><input type="number" id="cy-h" name="h" min="0" max="15" step="1" inputmode="numeric" value="${Math.floor(m0 / 60)}"></div>
+      <div class="field" style="flex:1"><label for="cy-mi">Minutos</label><input type="number" id="cy-mi" name="m" min="0" max="59" step="1" inputmode="numeric" value="${m0 % 60}" autofocus></div>
+    </div>
+    ${cyMin(x, part) ? `<p class="muted small">Meta deste item: ${hm(cyMin(x, part))}.</p>` : ''}
+    <div class="dlgacts">${k ? `<button type="button" class="btn danger" data-act="cyuncheck" data-id="${x.id}" data-part="${part}" style="margin-right:auto">Desmarcar</button>` : ''}
+      <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${k ? 'Salvar tempo' : 'Marcar como feito'}</button></div>`,
+  d => {
+    const min = Math.round((+d.h || 0) * 60 + (+d.m || 0));
+    if (!Number.isFinite(min) || min <= 0 || min > 900) { toast('Informe um tempo entre 1 minuto e 15 horas'); return false; }
+    cySetTime(itemId, part, min);
+  });
+}
+function cySetTime(itemId, part, min) {
   const x = cyItem(itemId); if (!x) return;
   const b = cyBlock(x.blockId) || { kind: 'estudo' };
   const has = cyCheck(itemId, part);
-  const what = `${x.name} (${part === 'q' ? 'questões' : b.kind === 'revisao' ? 'revisão' : 'estudo'})`;
+  const what = `${x.name} (${cyPartName(x, part).toLowerCase()})`;
   if (has) {
-    commit(`Ciclo: ${what} desmarcado`, st => {
-      const gone = st.cycleChecks.filter(k => k.itemId === itemId && k.part === part);
-      const cids = new Set(gone.map(k => k.checkinId).filter(Boolean));
-      st.cycleChecks = st.cycleChecks.filter(k => !gone.includes(k));
-      st.checkins = st.checkins.filter(c => !cids.has(c.id));
+    commit(`Ciclo: ${what} com ${hm(min)}`, st => {
+      const k = st.cycleChecks.find(y => y.id === has.id); if (!k) return;
+      k.minutes = min;
+      const c = k.checkinId && st.checkins.find(y => y.id === k.checkinId); if (c) c.minutes = min;
     });
     return;
   }
-  commit(`Ciclo: ${what} feito`, st => {
+  commit(`Ciclo: ${what} feito, ${hm(min)}`, st => {
     const day = today(), at = new Date().toISOString(), s = subjByName(x.name);
     // também vira um registro de estudo do dia (entra em "Hoje", nas horas da semana e nos dias seguidos)
     const c = { id: uid('c'), date: day, slotId: null, subjectId: s ? s.id : null, subjectName: x.name, topicId: null, topicTitle: null,
-      kind: b.kind === 'revisao' ? 'revisao' : 'estudo', minutes: cyMin(x, part), at, autoStudied: false, autoReview: false, cycleItemId: x.id, cyclePart: part };
+      kind: b.kind === 'revisao' ? 'revisao' : 'estudo', minutes: min, at, autoStudied: false, autoReview: false, cycleItemId: x.id, cyclePart: part };
     st.checkins.push(c);
-    st.cycleChecks.push({ id: uid('k'), itemId, part, date: day, at, checkinId: c.id });
+    st.cycleChecks.push({ id: uid('k'), itemId, part, date: day, at, checkinId: c.id, minutes: min });
+  });
+}
+function cyUncheck(itemId, part) {
+  const x = cyItem(itemId); if (!x || !cyCheck(itemId, part)) return;
+  commit(`Ciclo: ${x.name} (${cyPartName(x, part).toLowerCase()}) desmarcado`, st => {
+    const gone = st.cycleChecks.filter(k => k.itemId === itemId && k.part === part);
+    const cids = new Set(gone.map(k => k.checkinId).filter(Boolean));
+    st.cycleChecks = st.cycleChecks.filter(k => !gone.includes(k));
+    st.checkins = st.checkins.filter(c => !cids.has(c.id));
   });
 }
 function cyFinish() {
@@ -1128,10 +1158,10 @@ function dlgCycleItem(x, blockId) {
       <datalist id="cy-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
     <div class="field"><label for="cy-b">Bloco</label><select id="cy-b" name="blockId">${cyBlocks().map(b => `<option value="${b.id}" ${b.id === bid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
     <div class="grid g2" style="gap:0 14px">
-      <div class="field"><label for="cy-m">Minutos de estudo ou revisão</label><input type="number" id="cy-m" name="minutes" min="0" max="720" step="5" value="${x ? x.minutes : 60}"></div>
-      <div class="field"><label for="cy-q">Minutos de questões</label><input type="number" id="cy-q" name="qMinutes" min="0" max="720" step="5" value="${x ? x.qMinutes : ((cyBlock(bid) || {}).kind === 'revisao' ? 0 : 30)}"></div>
+      <div class="field"><label for="cy-m">Meta de estudo ou revisão (minutos)</label><input type="number" id="cy-m" name="minutes" min="0" max="720" step="5" value="${x ? x.minutes : 60}"></div>
+      <div class="field"><label for="cy-q">Meta de questões (minutos)</label><input type="number" id="cy-q" name="qMinutes" min="0" max="720" step="5" value="${x ? x.qMinutes : ((cyBlock(bid) || {}).kind === 'revisao' ? 0 : 30)}"></div>
     </div>
-    <p class="muted small">Com 0 minutos de questões, a matéria fica com uma marcação só.</p>
+    <p class="muted small">A meta só sugere o tempo: ao marcar, você informa quanto estudou. Com meta de questões 0, a matéria fica com uma marcação só.</p>
     <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelitem" data-id="${x.id}" style="margin-right:auto">Tirar do ciclo</button>`}
       <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Adicionar' : 'Salvar'}</button></div>`,
   d => {
@@ -1188,7 +1218,7 @@ function viewCiclo() {
       <p class="muted small" style="margin:6px 0 0">Toque no número para digitar outro.</p></div>
     <div class="card"><div class="row between"><span class="muted small">Ciclo atual</span><span class="chip ${st.total && st.done === st.total ? 'ok' : ''}">${st.done} de ${st.total} etapas</span></div>
       <div class="stat" style="margin:6px 0 10px">${pct(st.done, st.total)}%</div>${bar(pct(st.done, st.total), 'var(--acc)')}
-      <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} feitas de ${hm(st.tMin)}</span>
+      <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} estudadas · meta ${hm(st.tMin)}</span>
       <button class="btn sm ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div></div>
     ${nextCard('Matéria seguinte', st.next, st.total ? 'Estudo completo' : 'Nada no ciclo')}
     ${nextCard('Revisão seguinte', st.nextRev, st.hasRev ? 'Revisões completas' : 'Nenhum bloco de revisão')}
@@ -1209,9 +1239,10 @@ function viewCiclo() {
         const ps = cyParts(x), full = ps.every(p => cyCheck(x.id, p));
         return `<div class="cyi ${full ? 'full' : ''} ${nextIds.includes(x.id) ? 'next' : ''}" style="--c:${cyColor(x.name)}">
           <div class="info"><div class="nm">${esc(x.name)}${nextIds.includes(x.id) ? ' <span class="chip">seguinte</span>' : ''}</div>
-            <div class="s">${hm(x.minutes)}${x.qMinutes ? ' + ' + hm(x.qMinutes) + ' de questões' : ''}</div></div>
-          <div class="parts">${ps.map(p => { const k = cyCheck(x.id, p), lbl = cyPartLabel(x, p);
-            return `<button class="pchk" data-act="cychk" data-id="${x.id}" data-part="${p}" aria-pressed="${!!k}" title="${k ? (k.date ? 'Feito em ' + fmt(k.date) + '. Toque para desmarcar' : 'Feito. Toque para desmarcar') : 'Marcar como feito'}" aria-label="${esc(x.name)}: ${esc(lbl)}"><span class="bx">✓</span>${esc(lbl)}</button>`; }).join('')}</div>
+            <div class="s">${(() => { const dn = ps.filter(p => cyCheck(x.id, p)); if (!dn.length) return 'Meta: ' + hm(x.minutes) + (x.qMinutes ? ' + ' + hm(x.qMinutes) + ' de questões' : '');
+              return 'Feito: ' + hm(dn.reduce((a, p) => a + cyDoneMin(x, p, cyCheck(x.id, p)), 0)); })()}</div></div>
+          <div class="parts">${ps.map(p => { const k = cyCheck(x.id, p), lbl = cyPartLabel(x, p, k);
+            return `<button class="pchk" data-act="cychk" data-id="${x.id}" data-part="${p}" aria-pressed="${!!k}" title="${k ? (k.date ? 'Feito em ' + fmt(k.date) + '. Toque para corrigir o tempo ou desmarcar' : 'Feito. Toque para corrigir o tempo ou desmarcar') : 'Marcar como feito e informar o tempo'}" aria-label="${esc(x.name)}: ${esc(lbl)}"><span class="bx">✓</span>${esc(lbl)}</button>`; }).join('')}</div>
           ${cycleEdit ? `<div class="row" style="gap:0"><button class="ic" data-act="cyup" data-id="${x.id}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cydown" data-id="${x.id}" aria-label="Mover para baixo" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyedititem" data-id="${x.id}" aria-label="Editar ${esc(x.name)}">✎</button></div>` : ''}
         </div>`; }).join('') : '<p class="muted">Nenhuma matéria neste bloco.</p>'}
       ${cycleEdit ? `<button class="add" data-act="cyadditem" data-id="${b.id}">+ matéria</button>` : ''}
@@ -2391,6 +2422,7 @@ document.addEventListener('click', e => {
     case 'loadvers': loadVersions(); break;
     case 'restorever': restoreVersion(el.dataset.sha); break;
     case 'cychk': cyToggle(id, el.dataset.part === 'q' ? 'q' : 'main'); break;
+    case 'cyuncheck': closeDialog(); cyUncheck(id, el.dataset.part === 'q' ? 'q' : 'main'); break;
     case 'cycount': { const d = +el.dataset.n, n = Math.max(0, S.settings.cycleCount + d); commit(`Número de ciclos: ${n}`, st => { st.settings.cycleCount = n; }); break; }
     case 'cycountedit': dlgCycleCount(); break;
     case 'cyfinish': cyFinish(); break;
