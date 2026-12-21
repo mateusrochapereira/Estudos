@@ -226,9 +226,9 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
     </div>
     <nav id="nav" aria-label="Seções">
       <a href="#ciclo" data-v="ciclo">Ciclo de estudo</a>
+      <a href="#materias" data-v="materias">Matérias</a>
       <a href="#hoje" data-v="hoje">Hoje</a>
       <a href="#cronograma" data-v="cronograma">Cronograma</a>
-      <a href="#materias" data-v="materias">Matérias</a>
       <a href="#anotacoes" data-v="anotacoes">Anotações</a>
       <a href="#questoes" data-v="questoes">Questões</a>
       <a href="#estatisticas" data-v="estatisticas">Estatísticas</a>
@@ -270,7 +270,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.6.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -626,14 +626,14 @@ async function runSync() {
         if (!Sync.meta.dirty) Sync.meta.msgs = [];
         Sync.saveMeta();
       }
-      if (!Sync.meta.dirty) { Sync.meta.lastSync = new Date().toISOString(); Sync.saveMeta(); return setStatus('ok'); }
+      if (!Sync.meta.dirty) { Sync.meta.lastSync = new Date().toISOString(); Sync.saveMeta(); setStatus('ok'); return autoEdital(); }
       const snap = clone(S), msgs = Sync.meta.msgs.slice();
       const r = await gh('PUT', Sync.filePath(), { message: commitMessage(), content: toB64(JSON.stringify(snap, null, 2) + '\n'), ...(remote.exists ? { sha: remote.sha } : {}) });
       if (r.ok && r.data && r.data.content) {
         Sync.meta.msgs = Sync.meta.msgs.slice(msgs.length);
         Object.assign(Sync.meta, { sha: r.data.content.sha, base: snap, dirty: !same(S, snap), lastSync: new Date().toISOString() });
         Sync.saveMeta();
-        if (!Sync.meta.dirty) return setStatus('ok');
+        if (!Sync.meta.dirty) { setStatus('ok'); return autoEdital(); }
         continue;
       }
       if (r.status === 409 || r.status === 422) continue; // o arquivo mudou no meio do caminho: busca de novo e junta
@@ -1023,7 +1023,7 @@ function extraHTML(c) {
 function emptyStart() {
   return `<div class="card empty"><h2>Vamos montar seus estudos</h2>
     <p class="muted">Comece cadastrando suas matérias e os tópicos de cada uma. Depois monte o cronograma da semana.</p>
-    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="newsubj">Cadastrar primeira matéria</button>
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="edital">Usar as matérias do edital do INSS</button><button class="btn" data-act="newsubj">Cadastrar primeira matéria</button>
     <button class="btn" data-act="demo">Ver com dados de exemplo</button></div></div>`;
 }
 function storageBanner() {
@@ -1243,6 +1243,114 @@ function ensureSubject(st, name) { // acha a matéria pelo nome (sem acento/mai�
   let s = st.subjects.find(x => normName(x.name) === normName(name));
   if (!s) { s = { id: uid('s'), name, color: cyColor(name), order: Date.now() + st.subjects.length, createdAt: nowISO() }; st.subjects.push(s); }
   return s.id;
+}
+/* ---- conteúdo programático do edital do INSS (app 1.6.0) ---- */
+// Edital nº 1 – INSS, de 12/9/2022 (Cebraspe), cargo Técnico do Seguro Social, item 14.2 (objetos de avaliação).
+// Os ids são fixos para que dois computadores que carreguem o edital gerem os mesmos registros
+// (a sincronização junta por id, então nada se duplica).
+const EDITAL_TAG = 'inss-2022';
+const EDITAL_NAME = 'Edital nº 1 do INSS, de 12/9/2022 (Cebraspe), cargo Técnico do Seguro Social';
+const EDITAL_CREATED = '2022-09-12T00:00:00.000Z';
+const EDITAL = [
+  { key: 'port', name: 'Língua Portuguesa', alias: ['lingua portuguesa', 'portugues'], topics: [
+    '1. Compreensão e interpretação de textos', '2. Tipologia textual', '3. Ortografia oficial', '4. Acentuação gráfica',
+    '5. Emprego das classes de palavras', '6. Emprego do sinal indicativo de crase', '7. Sintaxe da oração e do período', '8. Pontuação',
+    '9. Concordância nominal e verbal', '10. Regência nominal e verbal', '11. Significação das palavras',
+    '12. Redação de correspondências oficiais (Manual de Redação da Presidência da República)'] },
+  { key: 'const', name: 'Direito Constitucional', alias: ['direito constitucional', 'nocoes de direito constitucional', 'constitucional'], topics: [
+    '1. Direitos e garantias fundamentais: direitos e deveres individuais e coletivos, direitos sociais, nacionalidade, cidadania e garantias constitucionais',
+    '2. Administração pública (arts. 37 a 41 da Constituição Federal de 1988)'] },
+  { key: 'adm', name: 'Direito Administrativo', alias: ['direito administrativo', 'nocoes de direito administrativo', 'administrativo'], topics: [
+    '1. Estado, governo e administração pública: conceitos, elementos, poderes, natureza, fins e princípios',
+    '2. Direito administrativo: conceito, fontes e princípios',
+    '3. Organização administrativa da União: administração direta e indireta',
+    '4. Agentes públicos: espécies, classificação, poderes, deveres, prerrogativas, cargo, emprego e função; regime jurídico único (Lei nº 8.112/1990)',
+    '5. Poderes administrativos: hierárquico, disciplinar, regulamentar e de polícia; uso e abuso do poder',
+    '6. Ato administrativo: validade, eficácia, atributos, extinção, desfazimento, classificação e espécies; vinculação e discricionariedade',
+    '7. Serviços públicos: conceito, classificação, regulamentação, controle, forma, meios, requisitos e delegação',
+    '8. Controle e responsabilização da administração; responsabilidade civil do Estado; Lei nº 8.429/1992 (improbidade administrativa)',
+    '9. Lei nº 9.784/1999 (processo administrativo)'] },
+  { key: 'info', name: 'Informática', alias: ['informatica', 'nocoes de informatica'], topics: [
+    '1. Conceitos de internet e intranet',
+    '2. Conceitos básicos e modos de utilização de tecnologias, ferramentas, aplicativos e procedimentos de informática',
+    '3. Edição de textos, planilhas e apresentações (LibreOffice)',
+    '4. Sistemas operacionais Windows 7 e Windows 10',
+    '5. Navegadores e correio eletrônico',
+    '6. Noções de segurança: vírus, worms e pragas virtuais'] },
+  { key: 'mat', name: 'Matemática', alias: ['matematica', 'raciocinio logico-matematico', 'raciocinio logico matematico', 'raciocinio logico', 'rlm'], topics: [
+    '1. Raciocínio lógico: proposições, valores lógicos, sentenças abertas, tabela-verdade, conectivos, proposições simples e compostas',
+    '2. Tautologia', '3. Operações com conjuntos', '4. Cálculos com porcentagens'] },
+  { key: 'seg', name: 'Seguridade Social', alias: ['seguridade social', 'direito previdenciario', 'previdenciario', 'legislacao previdenciaria', 'conhecimentos especificos'], topics: [
+    '1. Seguridade social', '1.1 Origem e evolução legislativa no Brasil', '1.2 Conceituação', '1.3 Organização e princípios constitucionais',
+    '2. Legislação previdenciária', '2.1 Conteúdo, fontes e autonomia', '2.2 Aplicação das normas previdenciárias',
+    '2.2.1 Vigência, hierarquia, interpretação e integração',
+    '3. Regime Geral de Previdência Social', '3.1 Segurados obrigatórios', '3.2 Filiação e inscrição',
+    '3.3 Conceito, características e abrangência: empregado, empregado doméstico, contribuinte individual, trabalhador avulso e segurado especial',
+    '3.4 Segurado facultativo: conceito, características, filiação e inscrição', '3.5 Trabalhadores excluídos do Regime Geral',
+    '4. Empresa e empregador doméstico: conceito previdenciário',
+    '5. Financiamento da seguridade social', '5.1 Receitas da União', '5.2 Receitas das contribuições sociais',
+    '5.3 Salário de contribuição', '5.3.1 Conceito', '5.3.2 Parcelas integrantes e parcelas não integrantes', '5.3.3 Limites mínimo e máximo',
+    '5.3.4 Recolhimento abaixo do salário mínimo e complementação', '5.3.5 Reajustamento',
+    '5.4 Arrecadação e recolhimento das contribuições', '5.4.1 Competência do INSS e da Secretaria da Receita Federal do Brasil',
+    '5.4.2 Obrigações da empresa e demais contribuintes', '5.4.3 Prazo de recolhimento', '5.4.4 Recolhimento fora do prazo: juros, multa e atualização monetária',
+    '6. Decadência e prescrição', '7. Crimes contra a seguridade social', '8. Recurso das decisões administrativas',
+    '9. Plano de Benefícios da Previdência Social: beneficiários, espécies de prestações, carência, salário de benefício, renda mensal e reajustamento',
+    '10. Manutenção, perda e restabelecimento da qualidade de segurado',
+    '11. Serviços previdenciários', '11.1 Serviço social', '11.2 Reabilitação profissional',
+    '12. Benefícios de legislações especiais', '12.1 Pensão especial da Síndrome da Talidomida (Lei nº 7.070/1982)',
+    '12.2 Pensão especial dos seringueiros (Lei nº 7.986/1989)', '12.3 Pensão especial de ex-combatente (Lei nº 8.059/1990)',
+    '12.4 Pensão especial às vítimas da hemodiálise de Caruaru (Lei nº 9.422/1996)', '12.5 Pensão vitalícia às vítimas do Césio-137 (Lei nº 9.425/1996)',
+    '12.6 Aposentadoria e pensão excepcional do anistiado político (Lei nº 10.559/2002)',
+    '12.7 Pensão especial às pessoas atingidas pela hanseníase (Lei nº 11.520/2007)',
+    '12.8 Pensão especial às crianças com Síndrome Congênita do Zika Vírus (Lei nº 13.985/2020)',
+    '13. Seguro-desemprego do pescador artesanal, o seguro defeso (Lei nº 10.779/2003 e Decreto nº 8.424/2015)',
+    '14. Lei Orgânica da Assistência Social (LOAS)', '14.1 Benefício de prestação continuada (BPC)', '14.2 Auxílio-inclusão',
+    '14.3 Lei nº 8.742/1993', '14.4 Lei nº 14.176/2021', '14.5 Decreto nº 6.214/2007',
+    '15. Regimes próprios de previdência social (União, estados, Distrito Federal e municípios)',
+    '15.1 Certidão de tempo de contribuição', '15.2 Contagem recíproca', '15.3 Compensação previdenciária',
+    '15.4 Lei nº 9.796/1999', '15.4 Decreto nº 10.188/2019',
+    '16. Emenda Constitucional nº 103/2019 (reforma da previdência)', '17. Lei Complementar nº 142/2013 (aposentadoria da pessoa com deficiência)',
+    '18. Lei nº 8.212/1991 (custeio)', '19. Lei nº 8.213/1991 (benefícios)', '20. Decreto nº 3.048/1999 (Regulamento da Previdência Social)',
+    '21. Instrução Normativa PRES/INSS nº 128/2022',
+    '22. O servidor público como agente de desenvolvimento social', '23. Saúde e qualidade de vida no serviço público'] },
+  { key: 'ingles', name: 'Inglês', alias: ['ingles', 'lingua inglesa'], topics: [], note: 'O último edital do INSS não cobrou inglês, então esta matéria não tem assuntos do edital. Adicione os seus abaixo.' },
+  { key: 'etica', name: 'Ética no Serviço Público', alias: ['etica no servico publico', 'etica'], topics: [
+    '1. Código de Ética Profissional do Servidor Público Civil do Poder Executivo Federal (Decretos nº 1.171/1994 e nº 6.029/2007)'] }
+];
+const edTopicId = (key, i) => `ed22-${key}-${i + 1}`;
+const edTitleKey = t => normName(String(t).replace(/^\s*\d+(?:\.\d+)*\.?\s+/, ''));
+const edDefOf = s => s && EDITAL.find(e => s.id === 'ed22-s-' + e.key || e.alias.includes(normName(s.name)));
+// Junta os assuntos do edital às matérias: acha a matéria pelo nome (ou cria) e acrescenta só os
+// assuntos que ainda não existem nela (pelo id fixo ou pelo nome). Não apaga nem muda nada que já existe.
+function seedEdital(st) {
+  let addedS = 0, addedT = 0, o = Math.max(0, ...st.subjects.map(x => +x.order || 0));
+  for (const e of EDITAL) {
+    let s = st.subjects.find(x => x.id === 'ed22-s-' + e.key) || st.subjects.find(x => e.alias.includes(normName(x.name)));
+    if (!s) {
+      const ci = (st.cycleItems || []).find(x => e.alias.includes(normName(x.name)));
+      s = { id: 'ed22-s-' + e.key, name: ci ? ci.name : e.name, color: cyColor(e.name), order: ++o, createdAt: EDITAL_CREATED };
+      st.subjects.push(s); addedS++;
+    }
+    const mine = st.topics.filter(t => t.subjectId === s.id);
+    const have = new Set(mine.map(t => edTitleKey(t.title)));
+    let to = Math.max(0, ...mine.map(t => +t.order || 0));
+    e.topics.forEach((title, i) => {
+      const id = edTopicId(e.key, i);
+      if (st.topics.some(t => t.id === id) || have.has(edTitleKey(title))) return;
+      st.topics.push({ id, subjectId: s.id, title, order: ++to, studiedAt: null, reviews: [], createdAt: EDITAL_CREATED });
+      have.add(edTitleKey(title)); addedT++;
+    });
+  }
+  st.settings.edital = EDITAL_TAG;
+  return { addedS, addedT };
+}
+// Carrega o edital uma vez sozinho: no modo local, ao abrir (se já houver dados); com o GitHub,
+// só depois de uma sincronização bem-sucedida, para não trazer de volta assuntos já apagados em outro computador.
+function autoEdital() {
+  if (window.__semEditalAuto || S.settings.edital === EDITAL_TAG || Sync.pending) return;
+  if (!Sync.on && isEmptyState(S)) return;
+  commit(`Assuntos do edital do INSS adicionados em Matérias`, st => seedEdital(st), false);
+  if (Sync.ready) syncNow(); // envia logo, sem esperar os 3 segundos
 }
 // matérias cadastradas e as do ciclo que ainda não foram cadastradas (estas entram com "+" no valor)
 function subjChoice(cur) {
@@ -2000,8 +2108,9 @@ function viewCronograma() {
 function viewMaterias() {
   if (!S.subjects.length) return storageBanner() + emptyStart();
   return storageBanner() + `
-  <div class="row between" style="margin-bottom:14px"><div><h2>Matérias</h2><p class="muted" style="margin:0">${S.subjects.length} matéria${S.subjects.length > 1 ? 's' : ''} · toque numa matéria para ver os tópicos</p></div>
-  <button class="btn pri" data-act="newsubj">+ Nova matéria</button></div>
+  <div class="row between" style="margin-bottom:14px"><div><h2>Matérias</h2><p class="muted" style="margin:0">${S.subjects.length} matéria${S.subjects.length > 1 ? 's' : ''} · toque numa matéria para ver os assuntos e marcar o que já estudou</p>
+  <p class="muted small" style="margin:2px 0 0">Assuntos do ${EDITAL_NAME}.</p></div>
+  <div class="row"><button class="btn" data-act="edital">Completar com o edital</button><button class="btn pri" data-act="newsubj">+ Nova matéria</button></div></div>
   <div class="grid g3">${subjects().map(s => {
     const p = progress(s.id);
     return `<button class="card subj" style="--c:${s.color}" data-act="opensubj" data-id="${s.id}">
@@ -2027,6 +2136,7 @@ function viewMateria(id) {
   <div class="card" style="border-top:6px solid ${s.color};margin-bottom:16px">
     <div class="row between"><h2>${esc(s.name)}</h2>
       <div class="row"><button class="btn sm" data-act="editsubj" data-id="${s.id}">Editar</button><button class="btn sm danger" data-act="delsubj" data-id="${s.id}">Excluir</button></div></div>
+    ${edDefOf(s) ? `<p class="muted small" style="margin:4px 0 0">${edDefOf(s).note ? esc(edDefOf(s).note) : `Assuntos do ${EDITAL_NAME}. Marque a caixa de cada assunto que já estudou.`}</p>` : ''}
     <div class="grid g2" style="margin-top:10px;gap:10px 24px">
       <div><div class="row between small"><span>Estudados</span><b>${p.studied}/${p.total} · ${pct(p.studied, p.total)}%</b></div>${bar(pct(p.studied, p.total), s.color)}</div>
       <div><div class="row between small"><span>Revisados ao menos uma vez</span><b>${p.reviewed}/${p.total} · ${pct(p.reviewed, p.total)}%</b></div>${bar(pct(p.reviewed, p.total), 'var(--soft)')}</div>
@@ -2094,7 +2204,7 @@ function viewAjustes() {
       <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
     </section>
   </div>
-  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, anotações, flashcards para o Anki, banco de questões, estatísticas, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias com os assuntos do edital do INSS, cronograma, anotações, flashcards para o Anki, banco de questões, estatísticas, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
 }
 
 function syncCard() {
@@ -2229,6 +2339,10 @@ document.addEventListener('click', e => {
     case 'close': e.preventDefault(); closeDialog(); break;
     case 'newsubj': dlgSubject(); break;
     case 'demo': loadDemo(); break;
+    case 'edital': { const r = seedEdital(clone(S));
+      if (!r.addedS && !r.addedT) { commit(null, st => { st.settings.edital = EDITAL_TAG; }, false); toast('Todas as matérias e os assuntos do edital já estão aqui'); break; }
+      commit(`Edital do INSS: ${r.addedS ? pl(r.addedS, 'matéria nova', 'matérias novas') + ' e ' : ''}${pl(r.addedT, 'assunto novo', 'assuntos novos')}`, st => seedEdital(st));
+      if (location.hash !== '#materias') location.hash = 'materias'; break; }
     case 'opensubj': location.hash = 'materia-' + id; break;
     case 'editsubj': dlgSubject(subj(id)); break;
     case 'delsubj': { const s = subj(id), p = progress(id), nn = S.notes.filter(n => n.subjectId === id).length, nc = S.cards.filter(c => c.subjectId === id).length, nq = S.questions.filter(q => q.subjectId === id).length;
@@ -2323,7 +2437,7 @@ document.addEventListener('click', e => {
     case 'trainweak': { const sk = el.dataset.s; fSubj = subj(sk) ? sk : ''; qTopic = el.dataset.t; qStatus = 'todas'; location.hash = 'questoes'; break; }
     case 'quizwrong': if (Quiz) { const keep = qShuffle; quizStart(Quiz.ids.filter(x => Quiz.answers[x] && !Quiz.answers[x].correct)); qShuffle = keep; } break;
     case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins, o ciclo de estudo, as anotações, os flashcards, as questões e as respostas serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
-      commit('Todos os dados foram apagados', st => { const nd = empty(); Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
+      commit('Todos os dados foram apagados', st => { const nd = empty(); nd.settings.edital = EDITAL_TAG; Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
     }); break;
   }
 });
@@ -2450,7 +2564,7 @@ async function start(hotData) {
   await Sync.init();
   try { if (Store.mode !== 'memória' && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   render();
-  if (Sync.ready) syncNow();
+  if (Sync.ready) syncNow(); else if (!Sync.on) autoEdital();
   try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
   window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow }; // usado nos testes
 }

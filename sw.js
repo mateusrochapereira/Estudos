@@ -1,6 +1,6 @@
 // Service worker do app "Meus estudos": guarda só os arquivos do app (nunca os seus dados)
 // para que ele abra mesmo sem internet. Busca sempre a versão nova quando há conexão.
-const CACHE = 'meus-estudos-app-v7'; // app 1.5.1
+const CACHE = 'meus-estudos-app-v8'; // app 1.6.0
 const FILES = ['./', './index.html'];
 
 self.addEventListener('install', e => {
