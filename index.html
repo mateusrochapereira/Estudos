@@ -150,6 +150,21 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
 .hist{list-style:none;padding:0;margin:0}
 .hist li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
 .hist li:last-child{border-bottom:0}
+/* anotações e flashcards */
+.tabs a{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;min-height:38px;font-size:14px;font-weight:600;color:inherit;text-decoration:none;display:inline-flex;align-items:center}
+.tabs a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:end;margin-bottom:14px}
+.toolbar .field{margin:0;min-width:190px}
+.toolbar .grow{flex:1}
+a.subj{display:block;text-decoration:none;color:inherit}
+.ntext{min-height:58vh;line-height:1.6;font-size:16px}
+.fc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px 14px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.fc:last-child{border-bottom:0}
+.fc .f{font-weight:600;white-space:pre-wrap}
+.fc .b{white-space:pre-wrap}
+.fc .acts{display:flex;align-items:center;gap:2px}
+@media(max-width:720px){.fc{grid-template-columns:1fr}}
+details summary{cursor:pointer;font-weight:600}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
 </style>
 </head>
@@ -165,6 +180,7 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
       <a href="#hoje" data-v="hoje">Hoje</a>
       <a href="#cronograma" data-v="cronograma">Cronograma</a>
       <a href="#materias" data-v="materias">Matérias</a>
+      <a href="#anotacoes" data-v="anotacoes">Anotações</a>
       <a href="#ajustes" data-v="ajustes">Backup e ajustes</a>
     </nav>
   </div>
@@ -203,7 +219,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -218,7 +234,10 @@ const empty = () => ({
   cycleChecks: [],  // marcações do ciclo atual: {id, itemId, part:'main'|'q', date, at, checkinId}
   cycleHistory: [], // ciclos concluídos: {id, number, date, done, total}
   settings: { reviewDays: [1, 7, 30], lastBackup: null, cycleCount: 0 },
-  notes: [], cards: [], questions: [], attempts: [] // fases 2 a 4
+  // fase 2 (app 1.3.0), sem mudar o formato: os campos novos ficam dentro das listas que já existiam
+  notes: [],      // anotações de aula: {id, subjectId, topicId, title, date, text, createdAt, updatedAt, sentAt}
+  cards: [],      // flashcards: {id, subjectId, topicId, topicName, noteId, front, back, createdAt, exportedAt}
+  questions: [], attempts: [] // fases 3 e 4
 });
 // Ciclo atual do Mateus (dados iniciais da migração). Os ids são fixos para que dois
 // computadores que migrem ao mesmo tempo gerem exatamente os mesmos registros.
@@ -336,9 +355,14 @@ function commit(msg, fn, undoable = true) {
   if (msg) toast(msg, undoable);
 }
 function undo() {
+  flushNote();
   const prev = undoStack.pop();
   if (!prev) return toast('Nada para desfazer');
-  S = normalize(JSON.parse(prev)); Store.save(S); touch('Desfaz a última mudança'); render(); toast('Desfeito');
+  const cur = S;
+  S = normalize(JSON.parse(prev));
+  // o texto digitado nas anotações não volta atrás pelo "Desfazer" (lá vale o Ctrl+Z da própria caixa de texto)
+  S.notes.forEach(n => { const c = cur.notes.find(x => x.id === n.id); if (c && String(c.updatedAt || '') > String(n.updatedAt || '')) { n.text = c.text; n.updatedAt = c.updatedAt; } });
+  Store.save(S); touch('Desfaz a última mudança'); render(); toast('Desfeito');
 }
 
 /* ===================== sincronização com o GitHub ===================== */
@@ -376,7 +400,7 @@ function mergeObj(b, l, r, onConflict) {
     else if (same(lv, bv)) v = rv;
     else if (f === 'reviews' && Array.isArray(lv) && Array.isArray(rv)) v = mergeCounts(Array.isArray(bv) ? bv : [], lv, rv);
     else if (f === 'order' || f === 'at') v = lv;
-    else if (f === 'lastBackup') v = String(lv || '') > String(rv || '') ? lv : rv;
+    else if (['lastBackup', 'updatedAt', 'sentAt', 'exportedAt'].includes(f)) v = String(lv || '') > String(rv || '') ? lv : rv;
     else { v = lv; onConflict(f, lv, rv); }
     if (v !== undefined) out[f] = v;
   }
@@ -570,13 +594,14 @@ async function runSync() {
 }
 
 /* ---- conflitos ---- */
-const FIELD = { name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
+const FIELD = { text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
 function conflictLabel(c, st) {
   if (c.col === 'settings') return (c.field === 'cycleCount' ? 'Ciclo de estudo · ' : 'Ajustes · ') + (FIELD[c.field] || c.field);
   const x = st[c.col].find(y => y.id === c.id) || {};
   const sn = id => ((st.subjects.find(y => y.id === id) || {}).name || 'matéria');
   const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}`,
-    cycleBlocks: `Ciclo · ${x.name}`, cycleItems: `Ciclo · ${x.name}`, cycleChecks: 'Ciclo · marcação', cycleHistory: `Ciclo nº ${x.number} concluído` }[c.col] || 'Item';
+    cycleBlocks: `Ciclo · ${x.name}`, cycleItems: `Ciclo · ${x.name}`, cycleChecks: 'Ciclo · marcação', cycleHistory: `Ciclo nº ${x.number} concluído`,
+    notes: `Anotação “${x.title || 'sem título'}”`, cards: `Flashcard “${clip(x.front, 50)}”` }[c.col] || 'Item';
   return `${what} · ${FIELD[c.field] || c.field}`;
 }
 function showVal(c, v, st) {
@@ -590,7 +615,7 @@ function showVal(c, v, st) {
   if (c.field === 'part') return v === 'q' ? 'questões' : 'estudo';
   if (c.field === 'subjectId') return ((st.subjects.find(t => t.id === v) || {}).name || 'outra matéria');
   if (Array.isArray(v)) return v.join(', ');
-  return String(v);
+  return clip(String(v), 160);
 }
 function dlgConflict() {
   const p = Sync.pending; if (!p) return;
@@ -764,7 +789,7 @@ let onSubmit = null;
 function openDialog(html, submit) {
   form.innerHTML = html;
   onSubmit = submit;
-  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  if (!dlg.open) { if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', ''); }
   const f = form.querySelector('[autofocus]') || form.querySelector('input,select,textarea,button');
   if (f) f.focus();
 }
@@ -1146,6 +1171,373 @@ function viewCiclo() {
   </section>`;
 }
 
+/* ===================== anotações e flashcards (fase 2) ===================== */
+// Fluxo: você escreve a anotação enquanto assiste à aula (o texto é salvo sozinho), o app monta um
+// texto com as anotações e o pedido pronto para o Claude, o Claude devolve os cards num formato
+// simples (P: e R:), você importa de volta e baixa um arquivo que o Anki importa direto.
+let fSubj = ''; // filtro de matéria das telas de anotações, flashcards, questões e estatísticas
+const nowISO = () => new Date().toISOString();
+const clip = (v, n) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const subjName = id => (subj(id) || {}).name || 'Matéria excluída';
+const subjColor = id => (subj(id) || {}).color || '#888';
+function ensureSubject(st, name) { // acha a matéria pelo nome (sem acento/maiúscula) ou cria
+  name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) return null;
+  let s = st.subjects.find(x => normName(x.name) === normName(name));
+  if (!s) { s = { id: uid('s'), name, color: cyColor(name), order: Date.now() + st.subjects.length, createdAt: nowISO() }; st.subjects.push(s); }
+  return s.id;
+}
+// matérias cadastradas e as do ciclo que ainda não foram cadastradas (estas entram com "+" no valor)
+function subjChoice(cur) {
+  const extra = [...new Set(S.cycleItems.map(i => i.name))].filter(n => !subjByName(n)).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  return subjects().map(s => `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('') +
+    extra.map(n => `<option value="+${esc(n)}">${esc(n)}</option>`).join('');
+}
+const pickSubject = (st, v) => String(v || '').startsWith('+') ? ensureSubject(st, v.slice(1)) : ((st.subjects.find(s => s.id === v) || {}).id || null);
+const subjFilterSel = () => `<div class="field"><label for="fsubj">Matéria</label><select id="fsubj"><option value="">Todas as matérias</option>${subjects().map(s => `<option value="${s.id}" ${s.id === fSubj ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`;
+const subTabs = cur => `<div class="tabs" role="group" aria-label="Anotações ou flashcards" style="margin-bottom:14px">
+  <a href="#anotacoes" ${cur === 'anotacoes' ? 'aria-current="page"' : ''}>Anotações</a><a href="#flashcards" ${cur === 'flashcards' ? 'aria-current="page"' : ''}>Flashcards (${S.cards.length})</a></div>`;
+const noteById = id => S.notes.find(n => n.id === id);
+const notesSorted = () => [...S.notes].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+const noteUnsent = n => !!String(n.text || '').trim() && (!n.sentAt || String(n.updatedAt || '') > n.sentAt);
+const noteTopic = n => (n.topicId && topic(n.topicId) ? topic(n.topicId).title : '');
+
+// ---- editor: salva sozinho enquanto digita ----
+const NoteEd = { timer: null, dirty: false };
+function noteInput() {
+  NoteEd.dirty = true;
+  const s = $('#noteSaved'); if (s) s.textContent = 'Salvando…';
+  clearTimeout(NoteEd.timer); NoteEd.timer = setTimeout(flushNote, 800);
+}
+function flushNote() {
+  clearTimeout(NoteEd.timer);
+  if (!NoteEd.dirty) return;
+  NoteEd.dirty = false;
+  const ta = $('#noteText'); if (!ta) return;
+  const n = S.notes.find(x => x.id === ta.dataset.id);
+  const s = $('#noteSaved'); if (s) s.textContent = 'Salvo';
+  if (!n || n.text === ta.value) return;
+  n.text = ta.value; n.updatedAt = nowISO();
+  Store.save(S);
+  touch(Sync.meta.msgs[Sync.meta.msgs.length - 1] === 'Anotação editada' ? null : 'Anotação editada');
+}
+function dlgNote(n) {
+  const isNew = !n;
+  const sid = n ? n.subjectId : (subj(fSubj) ? fSubj : (subjects()[0] || {}).id || '');
+  openDialog(`<h3>${isNew ? 'Nova anotação' : 'Dados da anotação'}</h3>
+    <div class="field"><label for="n-s">Matéria</label><select id="n-s" name="subjectId" data-topicsel="n-t" data-blank="— nenhum —">${subjChoice(sid)}<option value="">Outra (escreva abaixo)</option></select></div>
+    <div class="field"><label for="n-ns">Ou uma matéria nova</label><input type="text" id="n-ns" name="newSubj" maxlength="80" placeholder="Deixe vazio para usar a de cima"></div>
+    <div class="field"><label for="n-ti">Aula</label><input type="text" id="n-ti" name="title" maxlength="140" value="${esc(n ? n.title : '')}" placeholder="Ex.: Aula 03 · Atos administrativos" autofocus></div>
+    <div class="field"><label for="n-t">Tópico do edital (opcional)</label><select id="n-t" name="topicId">${topicOptions(sid, n ? n.topicId : '', '— nenhum —')}</select></div>
+    <div class="field"><label for="n-d">Data</label><input type="date" id="n-d" name="date" value="${n ? n.date : today()}"></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar e começar a escrever' : 'Salvar'}</button></div>`,
+  d => {
+    const typed = String(d.newSubj || '').trim();
+    if (!typed && !d.subjectId) { toast('Escolha a matéria ou escreva uma nova'); return false; }
+    const id = n ? n.id : uid('n');
+    commit(isNew ? 'Anotação criada' : 'Anotação atualizada', st => {
+      const sid2 = typed ? ensureSubject(st, typed) : pickSubject(st, d.subjectId);
+      const tp = st.topics.find(t => t.id === d.topicId && t.subjectId === sid2);
+      const rec = { subjectId: sid2, topicId: tp ? tp.id : null, title: String(d.title || '').trim().slice(0, 140), date: d.date || today() };
+      if (isNew) { const t = nowISO(); st.notes.push({ id, ...rec, text: '', createdAt: t, updatedAt: t, sentAt: null }); }
+      else Object.assign(st.notes.find(x => x.id === id), rec);
+    });
+    if (isNew) location.hash = 'anotacao-' + id;
+  });
+}
+// linhas "pergunta :: resposta" viram flashcards sem precisar do Claude
+function noteLineCards(text) {
+  return String(text || '').split(/\r?\n/).map(l => l.replace(/^\s*(?:[-•*–]|\d+[.)])\s+/, '')).filter(l => l.includes('::'))
+    .map(l => { const i = l.indexOf('::'); return { front: l.slice(0, i).trim(), back: l.slice(i + 2).trim() }; }).filter(c => c.front && c.back);
+}
+const newCard = (st, subjectId, topicId, topicName, front, back, noteId = null) => ({
+  id: uid('f'), subjectId, topicId: topicId || null, topicName: topicName || ((st.topics.find(t => t.id === topicId) || {}).title || ''),
+  noteId, front: String(front).slice(0, 3000), back: String(back).slice(0, 6000), createdAt: nowISO(), exportedAt: null });
+const cardKey = (sid, front) => sid + '|' + normName(front);
+function makeNoteCards(id) {
+  flushNote();
+  const n = noteById(id); if (!n) return;
+  const found = noteLineCards(n.text);
+  if (!found.length) return toast('Nenhuma linha com “::” nesta anotação');
+  const have = new Set(S.cards.map(c => cardKey(c.subjectId, c.front)));
+  const fresh = found.filter(c => { const k = cardKey(n.subjectId, c.front); if (have.has(k)) return false; have.add(k); return true; });
+  if (!fresh.length) return toast('Os cards dessas linhas já existem');
+  commit(`${pl(fresh.length, 'flashcard criado', 'flashcards criados')} da anotação`, st => fresh.forEach(c => st.cards.push(newCard(st, n.subjectId, n.topicId, '', c.front, c.back, n.id))));
+}
+function dlgCard(c) {
+  const isNew = !c;
+  if (isNew && !S.subjects.length && !S.cycleItems.length) { toast('Cadastre uma matéria primeiro'); return; }
+  const sid = c ? c.subjectId : (subj(fSubj) ? fSubj : (subjects()[0] || {}).id || '');
+  openDialog(`<h3>${isNew ? 'Novo flashcard' : 'Editar flashcard'}</h3>
+    <div class="field"><label for="k-s">Matéria</label><select id="k-s" name="subjectId" data-topicsel="k-t" data-blank="— nenhum —">${subjChoice(sid)}</select></div>
+    <div class="field"><label for="k-t">Tópico (opcional)</label><select id="k-t" name="topicId">${topicOptions(sid, c ? c.topicId : '', '— nenhum —')}</select></div>
+    <div class="field"><label for="k-f">Frente (pergunta)</label><textarea id="k-f" name="front" required style="min-height:80px" autofocus>${esc(c ? c.front : '')}</textarea></div>
+    <div class="field"><label for="k-b">Verso (resposta)</label><textarea id="k-b" name="back" required style="min-height:100px">${esc(c ? c.back : '')}</textarea></div>
+    ${c && c.exportedAt ? '<p class="muted small">Este card já foi baixado para o Anki. Mudar aqui não muda lá: baixe de novo e o Anki atualiza o card com a mesma frente.</p>' : ''}
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar card' : 'Salvar'}</button></div>`,
+  d => {
+    const front = String(d.front || '').trim(), back = String(d.back || '').trim();
+    if (!front || !back) { toast('Preencha a frente e o verso'); return false; }
+    commit(isNew ? 'Flashcard criado' : 'Flashcard atualizado', st => {
+      const sid2 = pickSubject(st, d.subjectId), tp = st.topics.find(t => t.id === d.topicId && t.subjectId === sid2);
+      if (isNew) st.cards.push(newCard(st, sid2, tp && tp.id, '', front, back));
+      else Object.assign(st.cards.find(x => x.id === c.id), { subjectId: sid2, topicId: tp ? tp.id : null, topicName: tp ? tp.title : (sid2 === c.subjectId ? c.topicName : ''), front, back });
+    });
+  });
+}
+
+// ---- mandar para o Claude ----
+const FORMAT_CARDS = `#materia: Direito Administrativo
+#assunto: Atos administrativos
+P: Quais são os atributos do ato administrativo?
+R: Presunção de legitimidade, imperatividade, autoexecutoriedade e tipicidade.
+
+P: O ato nulo pode ser convalidado?
+R: Não. Só o ato anulável (vício sanável) pode ser convalidado.`;
+const FORMAT_RULES_CARDS = `- "#materia:" e "#assunto:" valem para todos os itens de baixo, até aparecer outro.
+- Cada flashcard começa com "P:" (a pergunta) e tem "R:" (a resposta). Os dois podem ter mais de uma linha.
+- Deixe uma linha em branco entre um item e outro.`;
+function claudeText(list) {
+  const blocks = [...list].sort((a, b) => subjName(a.subjectId).localeCompare(subjName(b.subjectId), 'pt-BR') || String(a.date).localeCompare(String(b.date))).map(n =>
+    `#materia: ${subjName(n.subjectId)}\n#assunto: ${noteTopic(n) || n.title || 'Geral'}\n#aula: ${n.title || 'sem título'} (${fmt(n.date)})\n\n${String(n.text).trim()}`);
+  return `Oi, Claude! Estas são minhas anotações de aula para concurso. Transforme o conteúdo em flashcards para eu revisar no Anki.
+
+Como fazer:
+- Um flashcard para cada ideia que pode cair em prova: conceitos, prazos, exceções, listas curtas, diferenças entre institutos e pegadinhas.
+- Pergunta curta e direta na frente; resposta objetiva no verso.
+- Use o conteúdo das anotações. Se encontrar algo errado nelas, faça o card com a informação correta.
+- Copie o nome da matéria exatamente como está em "#materia:" nas anotações.
+- Responda só com os flashcards, dentro de um bloco de código, neste formato (é o formato que o meu app de estudos lê):
+
+${FORMAT_CARDS}
+
+Regras do formato:
+${FORMAT_RULES_CARDS}
+
+=== MINHAS ANOTAÇÕES ===
+
+${blocks.join('\n\n---\n\n')}
+`;
+}
+let claudeOut = null; // { txt, ids } do último texto montado
+function dlgToClaude() {
+  flushNote();
+  const pool = S.notes.filter(n => String(n.text || '').trim() && (!fSubj || n.subjectId === fSubj));
+  if (!pool.length) return toast(fSubj ? 'Nenhuma anotação com texto nesta matéria' : 'Nenhuma anotação com texto ainda');
+  const fresh = pool.filter(noteUnsent);
+  openDialog(`<h3>Mandar anotações para o Claude</h3>
+    <p class="muted">O app monta um texto com as anotações e o pedido pronto. Você cola numa conversa com o Claude, ele devolve os flashcards e você traz de volta em “Importar do Claude”.</p>
+    <div class="field"><label>Quais anotações${fSubj ? ' de ' + esc(subjName(fSubj)) : ''}</label><div class="radios" style="flex-direction:column">
+      <label><input type="radio" name="which" value="new" ${fresh.length ? 'checked' : 'disabled'}> Novas ou mudadas desde o último envio (${fresh.length})</label>
+      <label><input type="radio" name="which" value="all" ${fresh.length ? '' : 'checked'}> Todas (${pool.length})</label></div></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Montar o texto</button></div>`,
+  d => { showClaudeText(d.which === 'new' ? fresh : pool); return false; });
+}
+function showClaudeText(list) {
+  claudeOut = { txt: claudeText(list), ids: list.map(n => n.id) };
+  openDialog(`<h3>Texto para o Claude</h3>
+    <p class="muted small">${pl(list.length, 'anotação', 'anotações')}. Copie, cole numa conversa com o Claude e depois cole a resposta dele em “Importar do Claude”.</p>
+    <textarea readonly id="tc-txt" style="min-height:260px;font-size:13px">${esc(claudeOut.txt)}</textarea>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Fechar</button><button type="button" class="btn" data-act="tcdown">Baixar .txt</button><button class="btn pri" autofocus>Copiar texto</button></div>`,
+  () => {
+    const o = claudeOut;
+    const fallback = () => { const t = $('#tc-txt'); if (t) { t.focus(); t.select(); } markSent(o.ids); toast('O texto está selecionado. Use Ctrl+C para copiar.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(o.txt).then(() => { markSent(o.ids); closeDialog(); toast('Texto copiado. Cole numa conversa com o Claude.'); }).catch(fallback);
+    else fallback();
+    return false;
+  });
+}
+function markSent(ids) {
+  const set = new Set(ids), t = nowISO();
+  commit(null, st => st.notes.forEach(n => { if (set.has(n.id)) n.sentAt = t; }), false);
+}
+
+// ---- importar o que o Claude devolveu ----
+// Formato (texto simples, o mesmo que vai no pedido):
+//   #materia: Nome da matéria      (vale para os itens de baixo)
+//   #assunto: Nome do assunto       (opcional)
+//   P: pergunta (pode ter várias linhas)
+//   R: resposta (pode ter várias linhas)
+// Linhas fora dos itens (conversa, ``` do bloco de código) são ignoradas.
+function parseImport(txt) {
+  const out = { cards: [], questions: [], problems: [] };
+  let subject = '', topicN = '', cur = null, field = null;
+  const end = () => {
+    if (!cur) return;
+    for (const k of ['front', 'back']) if (typeof cur[k] === 'string') cur[k] = cur[k].replace(/\s+$/, '').replace(/^\s*\n/, '').trim();
+    const what = `“${clip(cur.front, 60)}”`;
+    if (!cur.subject) out.problems.push(`Sem “#materia:” antes do card ${what}`);
+    else if (!cur.front) out.problems.push('Card sem pergunta');
+    else if (!cur.back) out.problems.push(`Card sem resposta (R:) ${what}`);
+    else out.cards.push(cur);
+    cur = null; field = null;
+  };
+  for (const raw of String(txt || '').replace(/\r/g, '').split('\n')) {
+    const l = raw.trim();
+    if (/^```/.test(l)) { end(); continue; } // fim do bloco de código: o que vem depois é conversa
+    let m;
+    if ((m = l.match(/^#\s*mat[eé]ria\s*:\s*(.*)$/i) || l.match(/^mat[eé]ria\s*:\s*(.*)$/i))) { end(); subject = m[1].trim(); continue; }
+    if ((m = l.match(/^#?\s*assunto\s*:\s*(.*)$/i))) { end(); topicN = m[1].trim(); continue; }
+    if (/^#\s*aula\s*:/i.test(l)) { end(); continue; }
+    if ((m = l.match(/^(?:P|Pergunta|Frente)\s*:\s*(.*)$/i))) { end(); cur = { kind: 'card', subject, topic: topicN, front: m[1], back: '' }; field = 'front'; continue; }
+    if (cur && cur.kind === 'card' && field === 'front' && (m = l.match(/^(?:R|Resposta|Verso)\s*:\s*(.*)$/i))) { cur.back = m[1]; field = 'back'; continue; }
+    if (cur && field) { cur[field] += '\n' + raw.replace(/\s+$/, ''); continue; }
+  }
+  end();
+  return out;
+}
+// aplica num estado (usado de verdade e numa cópia, para mostrar a prévia)
+function applyImport(st, p) {
+  const r = { cards: 0, dup: 0, newSubjects: [] };
+  const before = new Set(st.subjects.map(s => s.id));
+  const haveC = new Set(st.cards.map(c => cardKey(c.subjectId, c.front)));
+  const findTopic = (sid, name) => name ? st.topics.find(t => t.subjectId === sid && normName(t.title) === normName(name)) : null;
+  for (const c of p.cards) {
+    const sid = ensureSubject(st, c.subject), k = cardKey(sid, c.front);
+    if (haveC.has(k)) { r.dup++; continue; }
+    haveC.add(k);
+    const tp = findTopic(sid, c.topic);
+    st.cards.push(newCard(st, sid, tp && tp.id, c.topic, c.front, c.back));
+    r.cards++;
+  }
+  r.newSubjects = st.subjects.filter(s => !before.has(s.id)).map(s => s.name);
+  return r;
+}
+const formatHelp = () => `<details class="small" style="margin-bottom:12px"><summary>Ver o formato que o app lê</summary>
+  <pre>${esc(FORMAT_CARDS)}</pre><p class="muted small">${esc(FORMAT_RULES_CARDS).replace(/\n/g, '<br>')}</p></details>`;
+function dlgImport(txt = '') {
+  openDialog(`<h3>Importar do Claude</h3>
+    <p class="muted small">Cole a resposta do Claude (pode colar tudo: o app pega só os flashcards) ou escolha um arquivo .txt.</p>
+    <div class="field"><label for="imc-f">Arquivo (opcional)</label><input type="file" id="imc-f" accept=".txt,.md,text/plain"></div>
+    <div class="field"><label for="imc-t">Texto</label><textarea id="imc-t" name="t" style="min-height:200px" autofocus>${esc(txt)}</textarea></div>
+    ${formatHelp()}
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Conferir</button></div>`,
+  d => {
+    const t = String(d.t || '');
+    if (!t.trim()) { toast('Cole a resposta do Claude primeiro'); return false; }
+    const p = parseImport(t), pre = applyImport(normalize(clone(S)), p);
+    if (!p.cards.length) { toast(p.problems.length ? p.problems[0] : 'Não achei nenhum flashcard nesse texto. Veja o formato.'); return false; }
+    openDialog(`<h3>Conferir importação</h3>
+      <ul>
+        <li>${pl(pre.cards, 'flashcard novo', 'flashcards novos')}</li>
+        ${pre.dup ? `<li>${pl(pre.dup, 'já existia e fica de fora', 'já existiam e ficam de fora')}</li>` : ''}
+        ${pre.newSubjects.length ? `<li>Matéria${pre.newSubjects.length > 1 ? 's' : ''} nova${pre.newSubjects.length > 1 ? 's' : ''} que vou criar: ${esc(pre.newSubjects.join(', '))}</li>` : ''}
+        ${p.problems.length ? `<li style="color:var(--warn)">${pl(p.problems.length, 'item com problema não entra', 'itens com problema não entram')}: ${esc(p.problems.slice(0, 3).join('; '))}${p.problems.length > 3 ? '…' : ''}</li>` : ''}
+      </ul>
+      <div class="dlgacts"><button type="button" class="btn" data-act="importback">Voltar</button><button class="btn pri" autofocus ${pre.cards ? '' : 'disabled'}>Importar</button></div>`,
+    () => { commit(`${pl(pre.cards, 'flashcard importado', 'flashcards importados')} do Claude`, st => { applyImport(st, p); }); });
+    importDraft = t;
+    return false;
+  });
+}
+let importDraft = '';
+
+// ---- baixar para o Anki ----
+// Arquivo de texto separado por tabulação com cabeçalho que o Anki (2.1.55 ou mais novo) entende:
+// frente, verso, baralho (Baralho::Matéria) e etiquetas.
+function ankiText(list, deck) {
+  const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+  const f = s => q(esc(String(s ?? '')).replace(/\t/g, ' ').replace(/\r?\n/g, '<br>'));
+  const tag = s => normName(s).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const lines = ['#separator:tab', '#html:true', '#deck column:3', '#tags column:4'];
+  for (const c of list) {
+    const tags = ['meus_estudos', tag(subjName(c.subjectId)), tag(c.topicName || '')].filter(Boolean);
+    lines.push([f(c.front), f(c.back), q(`${deck}::${subjName(c.subjectId).replace(/::/g, ':')}`.replace(/[\t\r\n"]/g, ' ')), q(tags.join(' '))].join('\t'));
+  }
+  return lines.join('\n') + '\n';
+}
+function dlgAnki() {
+  const pool = S.cards.filter(c => !fSubj || c.subjectId === fSubj), fresh = pool.filter(c => !c.exportedAt);
+  if (!pool.length) return toast('Nenhum flashcard para baixar');
+  openDialog(`<h3>Baixar flashcards para o Anki</h3>
+    <p class="muted">${fSubj ? 'Matéria: ' + esc(subjName(fSubj)) : 'Todas as matérias'}</p>
+    <div class="field"><div class="radios" style="flex-direction:column">
+      <label><input type="radio" name="which" value="new" ${fresh.length ? 'checked' : 'disabled'}> Só os que ainda não baixei (${fresh.length})</label>
+      <label><input type="radio" name="which" value="all" ${fresh.length ? '' : 'checked'}> Todos (${pool.length})</label></div></div>
+    <div class="field"><label for="ak-d">Baralho no Anki</label><input type="text" id="ak-d" name="deck" maxlength="60" value="${esc(S.settings.ankiDeck || 'Meus estudos')}">
+      <p class="muted small">Cada matéria vira um sub-baralho, como “${esc(S.settings.ankiDeck || 'Meus estudos')}::Informática”.</p></div>
+    <p class="small"><b>No Anki do computador:</b> Arquivo › Importar, escolha o arquivo baixado e clique em Importar. O baralho e as etiquetas já vêm no arquivo. Se o Anki perguntar o que fazer com cards que já existem, escolha atualizar.</p>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Baixar arquivo</button></div>`,
+  d => {
+    const list = d.which === 'new' ? fresh : pool;
+    const deck = String(d.deck || '').replace(/[\t\r\n"]/g, ' ').trim() || 'Meus estudos';
+    download(`flashcards-anki-${today()}.txt`, ankiText(list, deck)).then(done => {
+      if (!done) return;
+      const ids = new Set(list.map(c => c.id)), t = nowISO();
+      commit(`${pl(list.length, 'flashcard baixado', 'flashcards baixados')} para o Anki`, st => { st.settings.ankiDeck = deck; st.cards.forEach(c => { if (ids.has(c.id)) c.exportedAt = t; }); }, false);
+    });
+  });
+}
+
+// ---- telas ----
+function noteCardHTML(n) {
+  const nc = S.cards.filter(c => c.noteId === n.id).length, tp = noteTopic(n);
+  const sent = !String(n.text || '').trim() ? '' : !n.sentAt ? '<span class="chip warn">ainda não mandada ao Claude</span>'
+    : noteUnsent(n) ? '<span class="chip warn">mudou depois do envio</span>' : `<span class="chip ok">mandada ao Claude ${fmt(n.sentAt.slice(0, 10))}</span>`;
+  return `<a class="card subj" href="#anotacao-${n.id}" style="--c:${subjColor(n.subjectId)}">
+    <h3 style="margin-bottom:2px">${esc(n.title || 'Sem título')}</h3>
+    <p class="muted small">${esc(subjName(n.subjectId))}${tp ? ' · ' + esc(tp) : ''} · ${fmt(n.date)}</p>
+    <p class="small">${String(n.text || '').trim() ? esc(clip(n.text, 170)) : '<span class="muted">Vazia</span>'}</p>
+    <div class="row">${sent}${nc ? `<span class="chip">${pl(nc, 'card', 'cards')}</span>` : ''}</div></a>`;
+}
+function viewAnotacoes() {
+  const list = notesSorted().filter(n => !fSubj || n.subjectId === fSubj);
+  const pend = S.notes.filter(n => noteUnsent(n) && (!fSubj || n.subjectId === fSubj)).length;
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:12px"><div><h2>Anotações</h2><p class="muted" style="margin:0">Escreva enquanto assiste à aula. Depois mande para o Claude transformar em flashcards.</p></div>
+    <button class="btn pri" data-act="newnote">+ Nova anotação</button></div>
+  ${subTabs('anotacoes')}
+  <div class="toolbar">${subjFilterSel()}<span class="grow"></span>
+    <button class="btn" data-act="toclaude">Mandar para o Claude${pend ? ` (${pend})` : ''}</button><button class="btn" data-act="importclaude">Importar do Claude</button></div>
+  ${list.length ? `<div class="grid g3">${list.map(noteCardHTML).join('')}</div>` : `<div class="card empty"><h2>${S.notes.length ? 'Nenhuma anotação nesta matéria' : 'Nenhuma anotação ainda'}</h2>
+    <p class="muted">Crie uma anotação para cada aula. O texto é salvo sozinho enquanto você digita.</p>
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="newnote">Criar anotação</button></div></div>`}`;
+}
+function viewNota(id) {
+  const n = noteById(id);
+  if (!n) return `<div class="card empty"><h2>Anotação não encontrada</h2><p><a href="#anotacoes">Voltar para as anotações</a></p></div>`;
+  const cs = S.cards.filter(c => c.noteId === id), tp = noteTopic(n);
+  return storageBanner() + `
+  <p><a href="#anotacoes">‹ Anotações</a></p>
+  <div class="card" style="border-top:6px solid ${subjColor(n.subjectId)};margin-bottom:16px">
+    <div class="row between"><div><h2>${esc(n.title || 'Sem título')}</h2><p class="muted" style="margin:0">${esc(subjName(n.subjectId))}${tp ? ' · ' + esc(tp) : ''} · ${esc(fmtLong(n.date))}</p></div>
+      <div class="row"><button class="btn sm" data-act="editnote" data-id="${n.id}">Editar dados</button><button class="btn sm danger" data-act="delnote" data-id="${n.id}">Excluir</button></div></div>
+  </div>
+  <div class="card">
+    <form class="row" id="quickNote" style="margin-bottom:10px" autocomplete="off">
+      <input type="text" id="qn" placeholder="Anotar rápido e Enter (entra no fim do texto)" aria-label="Anotar rápido" style="flex:1;min-width:200px"><button class="btn">Anotar</button></form>
+    <label for="noteText" class="muted small" style="font-weight:500">Texto da aula</label>
+    <textarea id="noteText" class="ntext" data-id="${n.id}" spellcheck="true" placeholder="Escreva aqui enquanto assiste. Uma linha “pergunta :: resposta” vira flashcard.">${esc(n.text)}</textarea>
+    <div class="row between" style="margin-top:8px"><span class="muted small" id="noteSaved" role="status">Salvo automaticamente</span>
+      <button class="btn sm" data-act="notecards" data-id="${n.id}">Criar cards das linhas com ::</button></div>
+    <p class="muted small" style="margin:8px 0 0">Dica: escreva “Prazo do mandado de segurança :: 120 dias” para virar um flashcard na hora. Para o Claude fazer os cards do texto todo, use “Mandar para o Claude” na lista de anotações.</p>
+  </div>
+  ${cs.length ? `<div class="sp"></div><section class="card"><h3>Flashcards desta anotação (${cs.length})</h3>${cs.map(cardRow).join('')}</section>` : ''}`;
+}
+function cardRow(c) {
+  return `<div class="fc"><div class="f">${esc(c.front)}</div><div class="b">${esc(c.back)}</div>
+    <div class="acts">${c.exportedAt ? '<span class="chip ok" title="Já baixado para o Anki">Anki</span>' : '<span class="chip">novo</span>'}
+    <button class="ic" data-act="editcard" data-id="${c.id}" aria-label="Editar flashcard">✎</button><button class="ic" data-act="delcard" data-id="${c.id}" aria-label="Excluir flashcard">✕</button></div></div>`;
+}
+function viewFlashcards() {
+  const list = S.cards.filter(c => !fSubj || c.subjectId === fSubj);
+  const fresh = list.filter(c => !c.exportedAt).length;
+  const groups = {};
+  for (const c of list) (groups[c.subjectId] = groups[c.subjectId] || []).push(c);
+  const order = Object.keys(groups).sort((a, b) => subjName(a).localeCompare(subjName(b), 'pt-BR'));
+  const MAX = 400; let shown = 0;
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:12px"><div><h2>Flashcards</h2><p class="muted" style="margin:0">${pl(list.length, 'card', 'cards')}${fresh ? `, ${fresh} ainda não ${fresh === 1 ? 'baixado' : 'baixados'} para o Anki` : ''}.</p></div>
+    <button class="btn pri" data-act="anki" ${list.length ? '' : 'disabled'}>Baixar para o Anki</button></div>
+  ${subTabs('flashcards')}
+  <div class="toolbar">${subjFilterSel()}<span class="grow"></span><button class="btn" data-act="newcard">+ Novo card</button><button class="btn" data-act="importclaude">Importar do Claude</button></div>
+  ${!list.length ? `<div class="card empty"><h2>Nenhum flashcard ainda</h2><p class="muted">Eles chegam de três jeitos: pelo Claude (em Anotações, “Mandar para o Claude” e depois “Importar do Claude”), das linhas “pergunta :: resposta” de uma anotação, ou criados aqui em “+ Novo card”.</p></div>`
+    : order.map(sid => { const cs = groups[sid].slice(0, Math.max(0, MAX - shown)); shown += cs.length; return cs.length ? `<section class="card" style="border-top:6px solid ${subjColor(sid)};margin-bottom:16px">
+      <h3>${esc(subjName(sid))} <span class="muted small">${pl(groups[sid].length, 'card', 'cards')}</span></h3>${cs.map(cardRow).join('')}</section>` : ''; }).join('') +
+      (list.length > MAX ? `<p class="muted small">Mostrando ${MAX} de ${list.length}. Escolha uma matéria para ver os outros.</p>` : '')}`;
+}
+
 /* ===================== telas ===================== */
 function viewHoje() {
   if (!S.subjects.length) return storageBanner() + emptyStart();
@@ -1280,7 +1672,7 @@ function viewMateria(id) {
 }
 
 function viewAjustes() {
-  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma, ${S.checkins.length} check-ins e ${S.cycleItems.length} matérias no ciclo (${S.settings.cycleCount} ciclos)`;
+  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma, ${S.checkins.length} check-ins, ${S.cycleItems.length} matérias no ciclo (${S.settings.cycleCount} ciclos), ${S.notes.length} anotações e ${S.cards.length} flashcards`;
   const modeTxt = { indexeddb: 'Salvo neste navegador (IndexedDB).', localstorage: 'Salvo neste navegador (armazenamento local).', 'memória': 'Não está salvando nesta visualização. Baixe o arquivo para uso offline.' }[Store.mode];
   return storageBanner() + `
   <div class="grid g2">
@@ -1307,11 +1699,11 @@ function viewAjustes() {
     </section>
     <section class="card">
       <h2>Começar de novo</h2>
-      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma, check-ins e o ciclo em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma, check-ins e o ciclo deste navegador. Faça um backup antes.'}</p>
+      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma, check-ins, o ciclo, as anotações e os flashcards em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma, check-ins, o ciclo, as anotações e os flashcards deste navegador. Faça um backup antes.'}</p>
       <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
     </section>
   </div>
-  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, anotações, flashcards para o Anki, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
 }
 
 function syncCard() {
@@ -1348,20 +1740,31 @@ function syncCard() {
 }
 
 /* ===================== roteamento ===================== */
+const VIEWS = { ciclo: () => viewCiclo(), hoje: () => viewHoje(), cronograma: () => viewCronograma(), materias: () => viewMaterias(),
+  anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), ajustes: () => viewAjustes() };
+const NAV_OF = { flashcards: 'anotacoes' }; // telas que acendem outra aba do menu
 function currentView() {
   const h = location.hash.slice(1);
-  if (h.startsWith('materia-')) return ['materias', h.slice(8)];
-  return [['ciclo', 'hoje', 'cronograma', 'materias', 'ajustes'].includes(h) ? h : 'ciclo', null];
+  if (h.startsWith('materia-')) return ['materias', h.slice(8), 'materia'];
+  if (h.startsWith('anotacao-')) return ['anotacoes', h.slice(9), 'nota'];
+  return [VIEWS[h] ? h : 'ciclo', null, null];
 }
 let lastView = '';
 function render() {
-  const [v, id] = currentView();
+  flushNote(); // o texto que está sendo digitado vai para os dados antes de redesenhar
+  const [v, id, kind] = currentView();
   $('#hojeData').textContent = fmtLong(today());
-  document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.v === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const nv = NAV_OF[v] || v;
+  document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.v === nv) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const key = v + (id || '');
   if (key !== lastView) topicFilter = 'todos';
   const y = window.scrollY;
-  app.innerHTML = id ? viewMateria(id) : { ciclo: viewCiclo, hoje: viewHoje, cronograma: viewCronograma, materias: viewMaterias, ajustes: viewAjustes }[v]();
+  // quem está digitando numa caixa de texto continua no mesmo lugar depois de redesenhar
+  const ae = document.activeElement;
+  const keep = key === lastView && ae && ae.id && app.contains(ae) && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && /^(text|search|number)$/.test(ae.type)))
+    ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, top: ae.scrollTop } : null;
+  app.innerHTML = kind === 'nota' ? viewNota(id) : kind === 'materia' ? viewMateria(id) : VIEWS[v]();
+  if (keep) { const el = document.getElementById(keep.id); if (el) { try { el.focus({ preventScroll: true }); if (keep.s != null && el.setSelectionRange) el.setSelectionRange(keep.s, keep.e); el.scrollTop = keep.top; } catch (e) {} } }
   if (key === lastView) window.scrollTo(0, y); else window.scrollTo(0, 0);
   if (v === 'ajustes' && Sync.on && versions && key === lastView) renderVersions();
   if (key !== lastView) versions = null;
@@ -1397,20 +1800,21 @@ function markBackup() { commit(null, st => { st.settings.lastBackup = new Date()
 // Na visualização do Claude, o download passa pela permissão da página; no arquivo offline, por um link normal.
 let claudeDownloads = null;
 try { if (window.claude && window.claude.use) window.claude.use('downloads').then(x => { claudeDownloads = x; }).catch(() => {}); } catch (e) {}
-function doExport() {
-  const name = `estudos-backup-${today()}.json`;
-  if (claudeDownloads) {
-    claudeDownloads.save({ filename: name, data: backupJSON() }).then(() => { markBackup(); toast('Backup salvo.'); })
-      .catch(() => toast('O download não foi feito. Use “Copiar backup”.'));
-    return;
-  }
-  const blob = new Blob([backupJSON()], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
+// baixa um arquivo; responde true se o download foi feito
+function download(name, data, type = 'text/plain;charset=utf-8') {
+  if (claudeDownloads) return claudeDownloads.save({ filename: name, data }).then(() => true).catch(() => { toast('O download não foi feito.'); return false; });
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-  markBackup(); toast('Backup gerado. Confira a pasta de downloads.');
+  return Promise.resolve(true);
+}
+function doExport() {
+  download(`estudos-backup-${today()}.json`, backupJSON(), 'application/json').then(done => {
+    if (!done) return toast('O download não foi feito. Use “Copiar backup”.');
+    markBackup(); toast(claudeDownloads ? 'Backup salvo.' : 'Backup gerado. Confira a pasta de downloads.');
+  });
 }
 function importText(txt) {
   let d;
@@ -1435,9 +1839,11 @@ document.addEventListener('click', e => {
     case 'demo': loadDemo(); break;
     case 'opensubj': location.hash = 'materia-' + id; break;
     case 'editsubj': dlgSubject(subj(id)); break;
-    case 'delsubj': { const s = subj(id), p = progress(id);
-      confirmBox('Excluir matéria?', `“${s.name}” e seus ${p.total} tópicos saem do app, junto com os blocos dela no cronograma. Os check-ins antigos ficam no histórico.`, 'Excluir matéria', () => {
-        commit(`Matéria “${s.name}” excluída`, st => { st.subjects = st.subjects.filter(x => x.id !== id); st.topics = st.topics.filter(t => t.subjectId !== id); st.slots = st.slots.filter(b => b.subjectId !== id); });
+    case 'delsubj': { const s = subj(id), p = progress(id), nn = S.notes.filter(n => n.subjectId === id).length, nc = S.cards.filter(c => c.subjectId === id).length;
+      const extra = [nn && pl(nn, 'anotação', 'anotações'), nc && pl(nc, 'flashcard', 'flashcards')].filter(Boolean);
+      confirmBox('Excluir matéria?', `“${s.name}” e seus ${p.total} tópicos saem do app, junto com os blocos dela no cronograma${extra.length ? ', ' + extra.join(' e ') : ''}. Os check-ins antigos ficam no histórico.`, 'Excluir matéria', () => {
+        commit(`Matéria “${s.name}” excluída`, st => { st.subjects = st.subjects.filter(x => x.id !== id); st.topics = st.topics.filter(t => t.subjectId !== id); st.slots = st.slots.filter(b => b.subjectId !== id);
+          st.notes = st.notes.filter(n => n.subjectId !== id); st.cards = st.cards.filter(c => c.subjectId !== id); });
         location.hash = 'materias';
       }); break; }
     case 'bulktopics': dlgTopics(id); break;
@@ -1452,7 +1858,8 @@ document.addEventListener('click', e => {
       break; }
     case 'edittopic': dlgTopicEdit(topic(id)); break;
     case 'deltopic': { const t = topic(id);
-      commit(`Tópico “${t.title}” excluído`, st => { st.topics = st.topics.filter(x => x.id !== id); st.slots.forEach(b => { if (b.topicId === id) b.topicId = null; }); }); break; }
+      commit(`Tópico “${t.title}” excluído`, st => { st.topics = st.topics.filter(x => x.id !== id); st.slots.forEach(b => { if (b.topicId === id) b.topicId = null; });
+        st.notes.forEach(n => { if (n.topicId === id) n.topicId = null; }); st.cards.forEach(c => { if (c.topicId === id) { c.topicId = null; c.topicName = c.topicName || t.title; } }); }); break; }
     case 'addslot': dlgSlot(null, +el.dataset.wd); break;
     case 'editslot': dlgSlot(S.slots.find(s => s.id === id)); break;
     case 'delslot': { const b = S.slots.find(s => s.id === id);
@@ -1495,7 +1902,21 @@ document.addEventListener('click', e => {
           st.cycleBlocks = st.cycleBlocks.filter(x => x.id !== id); st.cycleItems = st.cycleItems.filter(i => !ids.has(i.id)); st.cycleChecks = st.cycleChecks.filter(c => !ids.has(c.itemId)); });
       }); break; }
     case 'cymodel': commit('Ciclo criado a partir do modelo', st => { const m = cycleSeed(false, uid('m') + '-'); st.cycleBlocks.push(...m.cycleBlocks); st.cycleItems.push(...m.cycleItems); }); break;
-    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins e o ciclo de estudo serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
+    case 'newnote': dlgNote(); break;
+    case 'editnote': dlgNote(noteById(id)); break;
+    case 'delnote': { const n = noteById(id); if (!n) break; flushNote();
+      confirmBox('Excluir anotação?', `“${n.title || 'Sem título'}” sai do app. Os flashcards que vieram dela continuam.`, 'Excluir anotação', () => {
+        commit('Anotação excluída', st => { st.notes = st.notes.filter(x => x.id !== id); }); location.hash = 'anotacoes'; }); break; }
+    case 'notecards': makeNoteCards(id); break;
+    case 'toclaude': dlgToClaude(); break;
+    case 'tcdown': if (claudeOut) { const o = claudeOut; download(`anotacoes-para-o-claude-${today()}.txt`, o.txt).then(done => { if (done) { markSent(o.ids); toast('Arquivo baixado. Anexe ou cole numa conversa com o Claude.'); } }); } break;
+    case 'importclaude': dlgImport(); break;
+    case 'importback': dlgImport(importDraft); break;
+    case 'newcard': dlgCard(); break;
+    case 'editcard': dlgCard(S.cards.find(c => c.id === id)); break;
+    case 'delcard': commit('Flashcard excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); break;
+    case 'anki': dlgAnki(); break;
+    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins, o ciclo de estudo, as anotações e os flashcards serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
       commit('Todos os dados foram apagados', st => { const nd = empty(); Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
     }); break;
   }
@@ -1511,6 +1932,12 @@ document.addEventListener('change', e => {
     }
     commit(on ? 'Tópico marcado como estudado' : 'Tópico desmarcado', st => setStudied(st.topics.find(x => x.id === id), on));
   }
+  if (el.id === 'fsubj') { fSubj = el.value; render(); }
+  if (el.id === 'imc-f' && el.files && el.files[0]) {
+    const r = new FileReader();
+    r.onload = () => { const t = $('#imc-t'); if (t) t.value = String(r.result); }; r.onerror = () => toast('Não consegui ler o arquivo');
+    r.readAsText(el.files[0]);
+  }
   if (el.id === 'impFile' && el.files && el.files[0]) {
     const r = new FileReader();
     r.onload = () => importText(String(r.result)); r.onerror = () => toast('Não consegui ler o arquivo');
@@ -1521,13 +1948,22 @@ document.addEventListener('change', e => {
     const target = document.getElementById(el.dataset.topicsel);
     const isCheckin = el.dataset.topicsel === 'c-t';
     const kind = (form.querySelector('[name=kind]:checked') || {}).value || 'estudo';
-    if (target) target.innerHTML = topicOptions(el.value, isCheckin ? suggestTopic(el.value, kind) : '', isCheckin ? undefined : '— escolho na hora do check-in —');
+    if (target) target.innerHTML = topicOptions(el.value, isCheckin ? suggestTopic(el.value, kind) : '', el.dataset.blank || (isCheckin ? undefined : '— escolho na hora do check-in —'));
   }
   if (el.name === 'kind' && el.closest('#c-kind')) {
     const lbl = $('#c-marklbl'); if (lbl) lbl.textContent = el.value === 'revisao' ? 'Registrar a revisão no tópico' : 'Marcar o tópico como estudado';
   }
 });
+document.addEventListener('input', e => { if (e.target.id === 'noteText') noteInput(); });
 document.addEventListener('submit', e => {
+  if (e.target.id === 'quickNote') {
+    e.preventDefault();
+    const inp = $('#qn'), ta = $('#noteText'), v = inp ? inp.value.trim() : '';
+    if (!v || !ta) return;
+    ta.value = ta.value.replace(/\s+$/, '') + (ta.value.trim() ? '\n' : '') + '- ' + v;
+    NoteEd.dirty = true; flushNote();
+    inp.value = ''; inp.focus(); ta.scrollTop = ta.scrollHeight;
+  }
   if (e.target.id === 'quickTopic') {
     e.preventDefault();
     const inp = $('#qt'), v = inp.value.trim(), sid = e.target.dataset.id;
@@ -1563,7 +1999,8 @@ document.addEventListener('keydown', e => {
 window.addEventListener('hashchange', render);
 window.addEventListener('online', () => { if (Sync.ready) syncNow(); });
 window.addEventListener('offline', () => { if (Sync.ready) setStatus('offline'); });
-document.addEventListener('visibilitychange', () => { if (Sync.ready) syncNow(); }); // ao voltar: busca; ao sair: envia
+document.addEventListener('visibilitychange', () => { flushNote(); if (Sync.ready) syncNow(); }); // ao voltar: busca; ao sair: envia
+window.addEventListener('pagehide', flushNote);
 setInterval(() => { if (Sync.ready && document.visibilityState !== 'hidden') syncNow(); }, 120000);
 // atualiza a data se o app ficar aberto de um dia para o outro
 let lastDay = today();
