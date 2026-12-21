@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com http://127.0.0.1:8765; worker-src 'self'; base-uri 'none'">
 <title>Meus estudos</title>
 <meta name="claude:search" content="Aplicativo de estudos offline para uso pessoal, em português. Você cadastra matérias e seus tópicos, marca o que já estudou e revisou e vê o progresso de cada matéria. Tem um cronograma semanal com check-in diário, revisões programadas e backup em arquivo. Parecido com um planner de concursos.">
 <style>
@@ -115,6 +115,14 @@ dialog h3{font-size:21px;margin-bottom:16px}
 #toast.show{display:flex}
 #toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:8px;padding:6px 12px;font-weight:700;min-height:36px}
 .banner{border-radius:12px;padding:12px 16px;margin-bottom:16px;background:light-dark(#fff3e6,#3a2611);color:light-dark(#7a3a00,#ffd3a8);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.fpick{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px;margin:8px 0}
+.fgrp{border:0;padding:6px 0;margin:0;border-bottom:1px solid var(--line)}.fgrp:last-child{border-bottom:0}
+.fgrp legend{padding:0;font-weight:700}
+.fopt{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:14px;padding:6px 0;margin:0;line-height:1.35}
+.fopt input{margin-top:3px;flex:none;width:18px;height:18px}
+.frow .grow{flex:1;min-width:200px}
+.frow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+#noteFiles.drag{outline:3px dashed var(--ok);outline-offset:4px}
 pre{background:var(--chip);border-radius:10px;padding:12px;font-size:12px;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 .sumline{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center}
 dialog{max-height:calc(100vh - 24px);overflow:auto}
@@ -270,7 +278,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -1529,11 +1537,12 @@ function claudeText(list, o = { cards: true }) {
   if (o.questions) tips.push(`- Questões: cerca de ${o.qn || 5} por anotação, ${qtype}. Nível de concurso, cobrando o que está nas anotações, com alternativas erradas plausíveis e um comentário curto que explique o gabarito.`);
   const fmts = [o.cards && `${o.questions ? 'Flashcards:\n' : ''}${FORMAT_CARDS}`, o.questions && `${o.cards ? 'Questões:\n' : ''}${FORMAT_QUESTIONS}`].filter(Boolean).join('\n\n');
   const rules = [o.cards && FORMAT_RULES_CARDS, o.questions && FORMAT_RULES_QUESTIONS].filter(Boolean).join('\n');
-  return `Oi, Claude! Estas são minhas anotações de aula para concurso. Transforme o conteúdo em ${what}.
+  const intro = o.fromFile ? `Oi, Claude! Este é o texto de um material de estudo para concurso (o arquivo "${o.fromFile}", lido pelo meu app). Transforme o conteúdo em ${what}.` : `Oi, Claude! Estas são minhas anotações de aula para concurso. Transforme o conteúdo em ${what}.`;
+  return `${intro}
 
 Como fazer:
 ${tips.join('\n')}
-- Use o conteúdo das anotações. Se encontrar algo errado nelas, use a informação correta.
+- Use o conteúdo ${o.fromFile ? 'do material' : 'das anotações'}. Se encontrar algo errado ${o.fromFile ? 'nele' : 'nelas'}, use a informação correta.${o.fromFile ? '\n- O texto veio de um arquivo e pode ter sobras de cabeçalho, rodapé ou numeração de página: ignore essas partes.' : ''}
 - Copie o nome da matéria exatamente como está em "#materia:" nas anotações.
 - Responda só com os itens, dentro de um bloco de código, neste formato (é o formato que o meu app de estudos lê):
 
@@ -1638,7 +1647,7 @@ function parseImport(txt) {
   return out;
 }
 // aplica num estado (usado de verdade e numa cópia, para mostrar a prévia)
-function applyImport(st, p) {
+function applyImport(st, p, ctx) {
   const r = { cards: 0, qs: 0, dup: 0, newSubjects: [] };
   const before = new Set(st.subjects.map(s => s.id));
   const haveC = new Set(st.cards.map(c => cardKey(c.subjectId, c.front))), haveQ = new Set(st.questions.map(q => qKey(q.subjectId, q.text)));
@@ -1653,7 +1662,9 @@ function applyImport(st, p) {
     if (haveC.has(k)) { r.dup++; continue; }
     haveC.add(k);
     const tp = findTopic(sid, c.topic);
-    st.cards.push(newCard(st, sid, tp && tp.id, c.topic, c.front, c.back));
+    const card = newCard(st, sid, tp && tp.id, c.topic, c.front, c.back, ctx && ctx.noteId || null);
+    if (ctx && ctx.file) card.file = ctx.file;
+    st.cards.push(card);
     r.cards++;
   }
   r.newSubjects = st.subjects.filter(s => !before.has(s.id)).map(s => s.name);
@@ -1662,8 +1673,10 @@ function applyImport(st, p) {
 const formatHelp = () => `<details class="small" style="margin-bottom:12px"><summary>Ver o formato que o app lê</summary>
   <p class="small" style="margin-top:8px"><b>Flashcards</b></p><pre>${esc(FORMAT_CARDS)}</pre><p class="muted small">${esc(FORMAT_RULES_CARDS).replace(/\n/g, '<br>')}</p>
   <p class="small"><b>Questões</b></p><pre>${esc(FORMAT_QUESTIONS)}</pre><p class="muted small">${esc(FORMAT_RULES_QUESTIONS).replace(/\n/g, '<br>')}</p></details>`;
-function dlgImport(txt = '') {
-  openDialog(`<h3>Importar do Claude</h3>
+function dlgImport(txt = '', ctx = null) {
+  importCtx = ctx;
+  openDialog(`<h3>Importar do Claude${ctx && ctx.file ? ': ' + esc(clip(ctx.file, 50)) : ''}</h3>
+    ${ctx && ctx.file ? '<p class="muted small">Os flashcards desta resposta ficam ligados a este arquivo e a esta anotação.</p>' : ''}
     <p class="muted small">Cole a resposta do Claude (pode colar tudo: o app pega só os flashcards e as questões) ou escolha um arquivo .txt.</p>
     <div class="field"><label for="imc-f">Arquivo (opcional)</label><input type="file" id="imc-f" accept=".txt,.md,text/plain"></div>
     <div class="field"><label for="imc-t">Texto</label><textarea id="imc-t" name="t" style="min-height:200px" autofocus>${esc(txt)}</textarea></div>
@@ -1672,7 +1685,7 @@ function dlgImport(txt = '') {
   d => {
     const t = String(d.t || '');
     if (!t.trim()) { toast('Cole a resposta do Claude primeiro'); return false; }
-    const p = parseImport(t), pre = applyImport(normalize(clone(S)), p);
+    const p = parseImport(t), pre = applyImport(normalize(clone(S)), p, ctx);
     if (!p.cards.length && !p.questions.length) { toast(p.problems.length ? p.problems[0] : 'Não achei nenhum flashcard nem questão nesse texto. Veja o formato.'); return false; }
     openDialog(`<h3>Conferir importação</h3>
       <ul>
@@ -1683,12 +1696,12 @@ function dlgImport(txt = '') {
         ${p.problems.length ? `<li style="color:var(--warn)">${pl(p.problems.length, 'item com problema não entra', 'itens com problema não entram')}: ${esc(p.problems.slice(0, 3).join('; '))}${p.problems.length > 3 ? '…' : ''}</li>` : ''}
       </ul>
       <div class="dlgacts"><button type="button" class="btn" data-act="importback">Voltar</button><button class="btn pri" autofocus ${pre.cards || pre.qs ? '' : 'disabled'}>Importar</button></div>`,
-    () => { commit(`Importado do Claude: ${[pre.cards && pl(pre.cards, 'flashcard', 'flashcards'), pre.qs && pl(pre.qs, 'questão', 'questões')].filter(Boolean).join(' e ')}`, st => { applyImport(st, p); }); });
+    () => { commit(`Importado do Claude: ${[pre.cards && pl(pre.cards, 'flashcard', 'flashcards'), pre.qs && pl(pre.qs, 'questão', 'questões')].filter(Boolean).join(' e ')}`, st => { applyImport(st, p, ctx); }); });
     importDraft = t;
     return false;
   });
 }
-let importDraft = '';
+let importDraft = '', importCtx = null;
 
 // ---- baixar para o Anki ----
 // Arquivo de texto separado por tabulação com cabeçalho que o Anki (2.1.55 ou mais novo) entende:
@@ -1699,32 +1712,411 @@ function ankiText(list, deck) {
   const tag = s => normName(s).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const lines = ['#separator:tab', '#html:true', '#deck column:3', '#tags column:4'];
   for (const c of list) {
-    const tags = ['meus_estudos', tag(subjName(c.subjectId)), tag(c.topicName || '')].filter(Boolean);
+    const tags = ['meus_estudos', tag(subjName(c.subjectId)), tag(c.topicName || ''), c.file ? tag(c.file.replace(/\.[a-z0-9]+$/i, '')) : ''].filter(Boolean);
     lines.push([f(c.front), f(c.back), q(`${deck}::${subjName(c.subjectId).replace(/::/g, ':')}`.replace(/[\t\r\n"]/g, ' ')), q(tags.join(' '))].join('\t'));
   }
   return lines.join('\n') + '\n';
 }
-function dlgAnki() {
-  const pool = S.cards.filter(c => !fSubj || c.subjectId === fSubj), fresh = pool.filter(c => !c.exportedAt);
+let ankiOut = null;
+function dlgAnki(given, title) {
+  const pool = given || S.cards.filter(c => !fSubj || c.subjectId === fSubj), fresh = pool.filter(c => !c.exportedAt);
   if (!pool.length) return toast('Nenhum flashcard para baixar');
-  openDialog(`<h3>Baixar flashcards para o Anki</h3>
-    <p class="muted">${fSubj ? 'Matéria: ' + esc(subjName(fSubj)) : 'Todas as matérias'}</p>
-    <div class="field"><div class="radios" style="flex-direction:column">
-      <label><input type="radio" name="which" value="new" ${fresh.length ? 'checked' : 'disabled'}> Só os que ainda não baixei (${fresh.length})</label>
-      <label><input type="radio" name="which" value="all" ${fresh.length ? '' : 'checked'}> Todos (${pool.length})</label></div></div>
-    <div class="field"><label for="ak-d">Baralho no Anki</label><input type="text" id="ak-d" name="deck" maxlength="60" value="${esc(S.settings.ankiDeck || 'Meus estudos')}">
-      <p class="muted small">Cada matéria vira um sub-baralho, como “${esc(S.settings.ankiDeck || 'Meus estudos')}::Informática”.</p></div>
-    <p class="small"><b>No Anki do computador:</b> Arquivo › Importar, escolha o arquivo baixado e clique em Importar. O baralho e as etiquetas já vêm no arquivo. Se o Anki perguntar o que fazer com cards que já existem, escolha atualizar.</p>
-    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Baixar arquivo</button></div>`,
+  const deck0 = S.settings.ankiDeck || 'Meus estudos';
+  openDialog(`<h3>${esc(title || 'Mandar flashcards para o Anki')}</h3>
+    <p class="muted">${given ? pl(pool.length, 'card', 'cards') : fSubj ? 'Matéria: ' + esc(subjName(fSubj)) : 'Todas as matérias'}</p>
+    ${given && fresh.length === pool.length ? '<input type="hidden" name="which" value="all">' : `<div class="field"><div class="radios" style="flex-direction:column">
+      <label><input type="radio" name="which" value="new" ${fresh.length ? 'checked' : 'disabled'}> Só os que ainda não mandei (${fresh.length})</label>
+      <label><input type="radio" name="which" value="all" ${fresh.length ? '' : 'checked'}> Todos (${pool.length})</label></div></div>`}
+    <div class="field"><label for="ak-d">Baralho no Anki</label><input type="text" id="ak-d" name="deck" maxlength="60" value="${esc(deck0)}">
+      <p class="muted small">Cada matéria vira um sub-baralho, como “${esc(deck0)}::Informática”.</p></div>
+    <p class="small"><b>Mandar direto:</b> com o Anki aberto no computador e o add-on AnkiConnect (código ${ANKI_ADDON}), todos os cards entram de uma vez. Na primeira vez o Anki pergunta se este site pode usar o AnkiConnect: responda Sim.</p>
+    <p class="small"><b>Baixar arquivo:</b> no Anki do computador, Arquivo › Importar e escolha o arquivo. O baralho e as etiquetas já vêm nele. Se o Anki perguntar o que fazer com cards que já existem, escolha atualizar.</p>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button type="button" class="btn pri" data-act="ankisend">Mandar direto para o Anki</button><button class="btn" autofocus>Baixar arquivo</button></div>`,
   d => {
-    const list = d.which === 'new' ? fresh : pool;
-    const deck = String(d.deck || '').replace(/[\t\r\n"]/g, ' ').trim() || 'Meus estudos';
-    download(`flashcards-anki-${today()}.txt`, ankiText(list, deck)).then(done => {
-      if (!done) return;
-      const ids = new Set(list.map(c => c.id)), t = nowISO();
-      commit(`${pl(list.length, 'flashcard baixado', 'flashcards baixados')} para o Anki`, st => { st.settings.ankiDeck = deck; st.cards.forEach(c => { if (ids.has(c.id)) c.exportedAt = t; }); }, false);
-    });
+    const { list, deck } = ankiPick(d, pool, fresh);
+    download(`flashcards-anki-${today()}.txt`, ankiText(list, deck)).then(done => { if (done) ankiMark(list, deck, 'baixado'); });
   });
+  ankiOut = { pool, fresh };
+}
+function ankiPick(d, pool, fresh) {
+  const list = d.which === 'new' && fresh.length ? fresh : pool;
+  const deck = String(d.deck || '').replace(/[\t\r\n"]/g, ' ').replace(/::+$/, '').trim() || 'Meus estudos';
+  return { list, deck };
+}
+function ankiMark(list, deck, how) {
+  const ids = new Set(list.map(c => c.id)), t = nowISO();
+  commit(`${pl(list.length, `flashcard ${how}`, `flashcards ${how}s`)} para o Anki`, st => { st.settings.ankiDeck = deck; st.cards.forEach(c => { if (ids.has(c.id)) c.exportedAt = t; }); }, false);
+}
+async function ankiSendNow() {
+  if (!ankiOut) return;
+  const { list, deck } = ankiPick(Object.fromEntries(new FormData(form)), ankiOut.pool, ankiOut.fresh);
+  const keep = ankiOut;
+  const b = form.querySelector('[data-act=ankisend]'); if (b) { b.disabled = true; b.textContent = 'Mandando…'; }
+  try {
+    const r = await ankiSendCards(list, deck);
+    ankiMark(list, deck, 'mandado');
+    openDialog(`<h3>${r.added ? 'Cards no Anki' : 'Nada novo para o Anki'}</h3>
+      <p>${r.added ? `${pl(r.added, 'card entrou', 'cards entraram')} no baralho <b>${esc(deck)}</b>, um sub-baralho por matéria.` : ''}
+      ${r.dup ? ` ${pl(r.dup, 'já estava', 'já estavam')} no Anki e ${r.dup === 1 ? 'ficou' : 'ficaram'} de fora.` : ''}
+      ${r.failed ? ` ${pl(r.failed, 'card não entrou', 'cards não entraram')}.` : ''}</p>
+      <div class="dlgacts"><button class="btn pri" autofocus>Fechar</button></div>`, () => true);
+  } catch (e) {
+    ankiOut = keep;
+    openDialog(`<h3>Não deu para mandar direto</h3>${ankiErrText(e)}
+      <input type="hidden" name="deck" value="${esc(deck)}"><input type="hidden" name="which" value="${list === keep.fresh ? 'new' : 'all'}">
+      <div class="dlgacts"><button type="button" class="btn" data-act="close">Fechar</button><button type="button" class="btn" data-act="ankisend">Tentar de novo</button><button class="btn pri" autofocus>Baixar arquivo</button></div>`,
+    d => { const p = ankiPick(d, keep.pool, keep.fresh); download(`flashcards-anki-${today()}.txt`, ankiText(p.list, p.deck)).then(done => { if (done) ankiMark(p.list, p.deck, 'baixado'); }); });
+  }
+}
+
+/* ===================== arquivos da aula (1.9.0): PDF, Word, PowerPoint ou texto viram flashcards ===================== */
+// O texto do arquivo é lido aqui no navegador (o arquivo não vai para lugar nenhum) e fica só na memória:
+// não entra nos dados sincronizados. Os cards criados guardam o nome do arquivo em card.file.
+const FILE_ACCEPT = '.pdf,.docx,.pptx,.odt,.txt,.md,application/pdf,text/plain';
+const FILE_MAX = 80 * 1024 * 1024, PDF_MAX_PAGES = 800, AUTO_MAX = 300;
+let fileRead = null; // {noteId, name, kind, pages, text, cards:{grupo:[{front,back}]}}
+const PDFJS_DIR = 'vendor/pdfjs-6.5.438/';
+let pdfjsP = null;
+function loadPdfJs() {
+  if (window.__pdfjs) return Promise.resolve(window.__pdfjs); // testes
+  if (!pdfjsP) pdfjsP = import(new URL(PDFJS_DIR + 'pdf.min.mjs', location.href).href).then(m => {
+    m.GlobalWorkerOptions.workerSrc = new URL(PDFJS_DIR + 'pdf.worker.min.mjs', location.href).href; return m;
+  }).catch(e => { pdfjsP = null; throw e; });
+  return pdfjsP;
+}
+const fileExt = name => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+const fileKindName = { pdf: 'PDF', docx: 'Word', pptx: 'PowerPoint', odt: 'documento', txt: 'texto', md: 'texto' };
+class FileErr extends Error {}
+async function pdfPages(buf, onProgress) {
+  let lib;
+  try { lib = await loadPdfJs(); }
+  catch (e) { throw new FileErr(location.protocol === 'file:' ? 'Para ler PDF, abra o app pelo site (o endereço do GitHub Pages). Aberto direto do computador, o navegador não deixa carregar o leitor de PDF.' : 'Não consegui carregar o leitor de PDF. Confira a internet e tente de novo.'); }
+  let doc;
+  try { doc = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, disableFontFace: true, stopAtErrors: false, verbosity: 0 }).promise; }
+  catch (e) { throw new FileErr(e && e.name === 'PasswordException' ? 'Esse PDF tem senha para abrir. Tire a senha (ou salve uma cópia sem senha) e envie de novo.' : 'Não consegui abrir esse PDF. Ele pode estar danificado.'); }
+  const n = Math.min(doc.numPages, PDF_MAX_PAGES), pages = [];
+  for (let p = 1; p <= n; p++) {
+    if (onProgress) onProgress(p, n);
+    try {
+      const tc = await (await doc.getPage(p)).getTextContent();
+      pages.push(tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join(''));
+    } catch (e) { pages.push(''); }
+  }
+  try { doc.destroy(); } catch (e) {}
+  return { pages, total: doc.numPages };
+}
+// leitor de .zip (docx, pptx e odt são zips) com o descompactador do próprio navegador
+async function unzip(buf, want) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), out = {};
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new FileErr('Esse arquivo não parece um documento do Word, PowerPoint ou LibreOffice.');
+  let p = dv.getUint32(eocd + 16, true);
+  const count = dv.getUint16(eocd + 10, true), dec = new TextDecoder();
+  for (let k = 0; k < count && dv.getUint32(p, true) === 0x02014b50; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (!want(name)) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u8.slice(start, start + csize);
+    if (method === 0) out[name] = dec.decode(data);
+    else if (method === 8) out[name] = await new Response(new Response(data).body.pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  return out;
+}
+const xmlText = s => String(s).replace(/<[^>]+>/g, '').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, c) =>
+  c[0] === '#' ? String.fromCodePoint(c[1].toLowerCase() === 'x' ? parseInt(c.slice(2), 16) : +c.slice(1)) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[c.toLowerCase()]);
+async function readStudyFile(file, onProgress) {
+  const ext = fileExt(file.name);
+  if (!fileKindName[ext]) throw new FileErr('Esse tipo de arquivo eu não leio. Envie PDF, Word (.docx), PowerPoint (.pptx), .odt ou texto (.txt).');
+  if (file.size > FILE_MAX) throw new FileErr('Arquivo grande demais (o limite é 80 MB).');
+  const buf = await file.arrayBuffer();
+  let pages, total;
+  if (ext === 'pdf') ({ pages, total } = await pdfPages(buf, onProgress));
+  else if (ext === 'txt' || ext === 'md') {
+    let t = new TextDecoder('utf-8').decode(buf);
+    if (t.includes('\ufffd')) try { t = new TextDecoder('windows-1252').decode(buf); } catch (e) {}
+    pages = t.split('\f'); total = pages.length;
+  } else {
+    const z = ext === 'docx' ? await unzip(buf, n => n === 'word/document.xml')
+      : ext === 'odt' ? await unzip(buf, n => n === 'content.xml')
+      : await unzip(buf, n => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+    const keys = Object.keys(z).sort((a, b) => (+(a.match(/\d+/) || [0])[0]) - (+(b.match(/\d+/) || [0])[0]));
+    if (!keys.length) throw new FileErr('Não achei texto nesse arquivo.');
+    pages = keys.map(k => xmlText(z[k].replace(/<(w:tab|text:tab)\b[^>]*\/>/g, '\t').replace(/<(w:br|a:br|text:line-break)\b[^>]*\/>/g, '\n')
+      .replace(/<\/(w:p|a:p|text:p|text:h)>/g, '\n')));
+    total = pages.length;
+  }
+  return { pages, total, kind: ext };
+}
+
+// ---- limpar o texto: tira cabeçalho e rodapé repetidos, número de página e junta as linhas quebradas ----
+const BULLET = /^(?:[•●▪◦■□➢➤►▶✓✔\-–—*]|[a-z]\)|\(?[a-z]\)|[IVXL]{1,6}\s*[-–—.)]|\d{1,2}[.)](?!\d))\s*/;
+function cleanStudyText(pages) {
+  const keyOf = l => normName(l).replace(/\d+/g, '#');
+  const ls = pages.map(p => String(p).replace(/\r/g, '').split('\n').map(l => l.replace(/[\u00a0\u2002-\u200b\t]+/g, ' ').replace(/ {2,}/g, ' ').trim()));
+  const rep = new Set();
+  if (pages.length >= 3) {
+    const cnt = new Map();
+    // só o começo e o fim de cada página (onde ficam cabeçalho, rodapé e marca d'água)
+    const edge = p => { const q = p.filter(Boolean); return [...q.slice(0, 4), ...q.slice(-4)]; };
+    ls.forEach(p => new Set(edge(p).filter(l => l.length > 1 && l.length < 160).map(keyOf)).forEach(k => cnt.set(k, (cnt.get(k) || 0) + 1)));
+    const lim = Math.max(3, Math.ceil(pages.length * 0.3));
+    cnt.forEach((v, k) => { if (v >= lim) rep.add(k); });
+  }
+  const junk = (l, i, n) => !l || ((i < 4 || i >= n - 4) && rep.has(keyOf(l))) || /^\d{1,4}$/.test(l) || /^p[aá]g(ina|\.)?\s*\d+(\s*(de|\/)\s*\d+)?$/i.test(l) || /^\d+\s*(de|\/)\s*\d+$/.test(l) || /^(https?:\/\/|www\.)\S+$/i.test(l);
+  const paras = [];
+  let cur = '';
+  const flush = () => { if (cur.trim()) paras.push(cur.trim()); cur = ''; };
+  for (const page of ls) {
+    const q = page.filter(Boolean);
+    for (let i = 0; i < q.length; i++) {
+      const l = q[i];
+      if (junk(l, i, q.length)) continue;
+      const starts = BULLET.test(l) || /^(art\.?\s*\d|§|par[aá]grafo [uú]nico)/i.test(l);
+      if (!cur || starts) { flush(); cur = l; continue; }
+      if (/[a-zà-ú]-$/i.test(cur) && /^[a-zà-ú]/.test(l)) { cur = cur.slice(0, -1) + l; continue; }
+      if (/[.!?:;]$/.test(cur) && !/^[a-zà-ú(]/.test(l)) { flush(); cur = l; continue; }
+      if (cur.length < 90 && !/[.!?:;,]$/.test(cur) && /^[A-ZÀ-Ú]/.test(l)) { flush(); cur = l; continue; } // título curto
+      cur += ' ' + l;
+    }
+    if (/[.!?:;]$/.test(cur)) flush();
+  }
+  flush();
+  return paras;
+}
+const ABBR = /(?:^|\s)(art|arts|inc|incs|n|nº|n°|dr|dra|sr|sra|p|pág|pag|ex|obs|cf|vol|ed|al|al[ií]n|fls|min|séc|av|prof|profa|c\/c|[A-Z])\.$/i;
+function sentencesOf(p) {
+  const parts = p.split(/(?<=[.!?])\s+(?=["“(]?[A-ZÀ-Ú0-9])/), out = [];
+  for (const s of parts) { if (out.length && ABBR.test(out[out.length - 1])) out[out.length - 1] += ' ' + s; else out.push(s); }
+  return out.map(s => s.trim()).filter(Boolean);
+}
+const capFirst = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const endDot = s => { s = s.replace(/[\s;,:]+$/, ''); return /[.!?…)"”]$/.test(s) ? s : s + '.'; };
+const STOP_START = /^(isso|isto|esse|essa|esses|essas|este|esta|estes|estas|aquilo|ele|ela|eles|elas|não|nao|também|aqui|ou|assim|logo|portanto|mas|porém|contudo|entretanto|quem|qual|quais|onde|quando|como|lembre|note|veja|observe|neste|nesse|nessa|nesta|hoje|já|agora|então|se|caso|pois|ainda|tudo|nada|algo|alguém|ninguém|cada|outro|outra|primeiro|segundo|terceiro|depois|antes|enfim|exemplo|por exemplo|o que|a questão|a resposta|a alternativa|a assertiva|o item|o gabarito|gabarito|questão|resolução|comentário|alternativa|item|resposta|atenção|observação|obs|dica|importante|cuidado|fonte|disponível|acesso|página|aula|professor|prof|sumário|índice|referência)\b/i;
+const GENERIC = /^(requisitos?|prazos?|conceitos?|finalidades?|objetivos?|caracter[ií]sticas?|exce[cç](ão|ões)|regras?|natureza|compet[eê]ncias?|fundamentos?|base legal|car[eê]ncia|valor|duração|efeitos?|hipóteses?|benefici[aá]rios?|cabimento|defini[cç][aã]o|espécies|tipos|classifica[cç][aã]o|princípios|sujeitos|objeto|forma|renda mensal|data de início|DIB|RMI)$/i;
+const WNUM = '(?:um|uma|dois|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|duzentas|trezentos|trezentas|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil)';
+const QTY = new RegExp(`(?<![\\wÀ-ú])((?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d+)?\\s*(?:\\([^)]{1,40}\\)\\s*)?|${WNUM}(?:\\s+e\\s+${WNUM})*\\s+(?:\\([^)]{1,15}\\)\\s*)?)(%|por cento|dias?(?:\\s+(?:úteis|corridos))?|meses|mês|anos?(?:\\s+de\\s+(?:idade|contribuição|serviço|atividade))?|horas?|semanas?|contribuições(?:\\s+mensais)?|sal[aá]rios?[- ]m[ií]nimos?|vezes|compet[eê]ncias|parcelas|reais)(?![\\wÀ-ú])|R\\$\\s?\\d{1,3}(?:\\.\\d{3})*(?:,\\d{2})?`, 'i');
+// gera cards a partir do texto, em grupos; o aluno escolhe quais entram
+function autoCards(paras) {
+  const g = { defs: [], lists: [], nums: [], arts: [], lines: [] }, seen = new Set();
+  const add = (grp, front, back) => {
+    front = String(front).replace(/\s+/g, ' ').trim(); back = String(back).replace(/[ \t]+/g, ' ').trim();
+    if (front.length < 8 || back.length < 2 || front.length > 600 || back.length > 1200) return;
+    const k = normName(front.replace(/\s\(\d+\)$/, '')); if (seen.has(k)) return; seen.add(k); g[grp].push({ front, back });
+  };
+  let heading = '', law = '';
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i];
+    let m;
+    if ((m = p.match(/^(?:lei|decreto|decreto-lei|lei complementar|instru[cç][aã]o normativa)\s+(?:n[º°o.]*\s*)?([\d.]+(?:\/\d{2,4})?)/i)) && p.length < 220)
+      law = (p.match(/^\S+(?:\s+complementar|-lei)?/i)[0].toLowerCase().startsWith('decreto') ? 'Decreto ' : /complementar/i.test(p.slice(0, 20)) ? 'LC ' : /instru/i.test(p.slice(0, 5)) ? 'IN ' : 'Lei ') + m[1];
+    else if (/^(constitui[cç][aã]o (da rep[uú]blica|federal)|CF\/88)/i.test(p) && p.length < 160) law = 'CF';
+    // linhas "pergunta :: resposta"
+    if (p.includes('::')) { const k = p.indexOf('::'); add('lines', p.slice(0, k), p.slice(k + 2)); continue; }
+    if (p.length <= 80 && p.split(' ').length <= 12 && !/[.;:,!?]$/.test(p) && /^[A-ZÀ-Ú0-9]/.test(p) && !BULLET.test(p) && !/^art/i.test(p)) { heading = p.replace(/^\d+(\.\d+)*\.?\s*/, '').replace(/\s*\.{3,}\s*\d*$/, '').trim(); continue; }
+    // artigo de lei
+    if ((m = p.match(/^art\.?\s*(\d+(?:\.\d+)?\s*[º°o]?(?:-[A-Z])?)\s*[.\-–]?\s*(.+)$/i)) && m[2].length >= 25 && m[2].length <= 600) {
+      const items = [];
+      for (let j = i + 1; j < paras.length && items.length < 12 && /^[IVXL]{1,6}\s*[-–—.)]/.test(paras[j]); j++) items.push(paras[j]);
+      add('arts', `O que diz o art. ${m[1].replace(/\s+/g, '').replace(/o$/, 'º')}${law ? ' da ' + law : ''}?`, m[2] + (items.length && /:\s*$/.test(m[2]) ? '\n' + items.join('\n') : ''));
+    }
+    // lista: frase que termina em ":" seguida de itens
+    if (/:\s*$/.test(p) && p.length <= 260 && !BULLET.test(p)) {
+      const items = [];
+      let j = i + 1;
+      const kind = x => /^[IVXL]{1,6}\s*[-–—.)]/.test(x) ? 'r' : /^\d/.test(x) ? 'n' : /^\(?[a-z]\)/.test(x) ? 'a' : 's';
+      for (; j < paras.length && items.length < 15 && BULLET.test(paras[j]) && paras[j].length <= 300 && (!items.length || kind(paras[j]) === kind(paras[i + 1])); j++) items.push(paras[j].replace(BULLET, '').replace(/[;,]\s*(e|ou)?\s*$/i, '').replace(/\.$/, '').trim());
+      if (items.length >= 2 && items.length <= 12 && !/^art/i.test(p)) {
+        let lead = p.replace(/:\s*$/, '').replace(/^\d+(\.\d+)*\.?\s+/, '');
+        if (lead.split(' ').length <= 3 && heading) lead = `${heading}: ${lead.toLowerCase()}`;
+        add('lists', `${lead} (${items.length})`, items.map(x => '• ' + x).join('\n'));
+      }
+      continue;
+    }
+    // "Termo: definição" ou "Termo – definição"
+    const body = p.replace(BULLET, '');
+    if ((m = body.match(/^([^:–—]{2,70}?)\s*(?::|\s[–—-]\s)\s*(.{12,})$/)) && !/^art/i.test(p) && !/^[IVXL]{1,6}\s*[-–—]/.test(p)) {
+      const term = m[1].trim(), words = term.split(/\s+/);
+      if (words.length <= 8 && /^[A-Za-zÀ-ú"“]/.test(term) && !STOP_START.test(term) && !/\d$/.test(term) && !/\s(é|são|foi|será|que|deve|pode|tem)\s/i.test(' ' + term + ' ') && (term.match(/,/g) || []).length <= 1 && m[2].split(/\s+/).length >= 4) {
+        let def = m[2];
+        if (def.length > 450) { const ss = sentencesOf(def); def = ''; for (const s of ss) { if ((def + ' ' + s).length > 450 && def) break; def = (def + ' ' + s).trim(); } }
+        if (GENERIC.test(term)) { if (heading) add('defs', `${heading}: ${term.toLowerCase()}?`, capFirst(def)); }
+        else add('defs', `O que significa “${term.replace(/^["“]|["”]$/g, '')}”?`, capFirst(def));
+        continue;
+      }
+    }
+    if (BULLET.test(p)) continue; // item de lista: já entra no card da lista
+    for (const s of sentencesOf(p)) {
+      // "X é o/a/um...", "X consiste em..."
+      if (s.length <= 380 && (m = s.match(/^([A-ZÀ-Ú][^,;:()]{1,70}?)\s+(é|são|consiste em|consistem em|significa|significam|corresponde a|correspondem a|define-se como|caracteriza-se por)\s+(.{12,})$/))) {
+        const subj = m[1].trim(), verb = m[2], rest = m[3], nw = subj.split(/\s+/).length;
+        const okRest = /^(é|são)$/.test(verb) ? /^(o|a|os|as|um|uma|uns|umas|aquel[ea]s?|todo|toda|qualquer)\s/i.test(rest) : true;
+        if (nw <= 7 && !STOP_START.test(subj) && okRest && !/\b(não|nunca)$/i.test(subj)) {
+          const sj = /^(o|a|os|as)\s/i.test(subj) || (nw >= 2 && /^[A-ZÀ-Ú][a-zà-ú-]+$/.test(subj.split(' ')[0]) && subj.split(' ').slice(1).every(x => x === x.toLowerCase())) ? subj[0].toLowerCase() + subj.slice(1) : subj;
+          const q = { 'é': 'O que é', 'são': 'O que são', 'consiste em': 'Em que consiste', 'consistem em': 'Em que consistem', 'significa': 'O que significa', 'significam': 'O que significam', 'corresponde a': 'A que corresponde', 'correspondem a': 'A que correspondem', 'define-se como': 'Como se define', 'caracteriza-se por': 'Como se caracteriza' }[verb];
+          add('defs', `${q} ${sj}?`, endDot(capFirst(rest)));
+          continue;
+        }
+      }
+      // números, prazos e percentuais: vira lacuna
+      if (s.length >= 30 && s.length <= 320 && (m = s.match(QTY))) {
+        const before = s.slice(Math.max(0, m.index - 14), m.index);
+        if (/(lei|art\.?|arts\.?|nº|n°|n\.|decreto|§|inciso|emenda|ec|ano de|em)\s*$/i.test(before)) continue;
+        add('nums', endDot(s.slice(0, m.index) + '_____' + s.slice(m.index + m[0].length)).replace(/_____\.$/, '_____.'), m[0].trim());
+      }
+    }
+  }
+  return g;
+}
+const AUTO_GROUPS = [['defs', 'Conceitos e definições'], ['lists', 'Listas (requisitos, espécies, hipóteses)'], ['nums', 'Números, prazos e percentuais (com lacuna)'], ['arts', 'Artigos de lei'], ['lines', 'Linhas “pergunta :: resposta”']];
+
+// ---- tela: enviar o arquivo ----
+async function processNoteFile(noteId, file) {
+  const n = noteById(noteId); if (!n || !file) return;
+  flushNote();
+  openDialog(`<h3>Lendo ${esc(clip(file.name, 60))}</h3><p class="muted" id="fr-prog" role="status">Abrindo o arquivo…</p>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button></div>`, () => false);
+  const token = {}; processNoteFile.cur = token;
+  let r;
+  try {
+    r = await readStudyFile(file, (p, t) => { const el = $('#fr-prog'); if (el) el.textContent = `Lendo a página ${p} de ${t}…`; });
+  } catch (e) {
+    if (processNoteFile.cur !== token) return;
+    openDialog(`<h3>Não deu para ler o arquivo</h3><p>${esc(e instanceof FileErr ? e.message : 'Algo deu errado ao ler esse arquivo. Tente de novo ou salve como PDF.')}</p>
+      <div class="dlgacts"><button class="btn pri" autofocus>Fechar</button></div>`, () => true);
+    return;
+  }
+  if (processNoteFile.cur !== token || !dlg.open) return; // cancelado
+  const paras = cleanStudyText(r.pages), text = paras.join('\n\n');
+  if (text.replace(/\s/g, '').length < 40 * Math.max(1, Math.min(r.pages.length, 5)) / 5) {
+    fileRead = null;
+    openDialog(`<h3>Quase não tem texto nesse arquivo</h3><p>${r.kind === 'pdf' ? 'Esse PDF parece ser só imagem (foto ou digitalização). O app lê o texto do PDF, mas não consegue ler texto dentro de imagens.' : 'Não achei texto para fazer flashcards.'}</p>
+      <div class="dlgacts"><button class="btn pri" autofocus>Fechar</button></div>`, () => true);
+    return;
+  }
+  fileRead = { noteId, name: file.name.slice(0, 120), kind: r.kind, pages: r.pages.length, total: r.total, text, cards: autoCards(paras) };
+  render();
+  dlgFileCards();
+}
+function dlgFileCards() {
+  const f = fileRead; if (!f) return;
+  const n = noteById(f.noteId); if (!n) return;
+  const have = new Set(S.cards.map(c => cardKey(c.subjectId, c.front)));
+  let idx = 0, total = 0;
+  const groups = AUTO_GROUPS.map(([k, label]) => {
+    const list = f.cards[k].filter(c => !have.has(cardKey(n.subjectId, c.front)));
+    const shown = list.slice(0, Math.max(0, AUTO_MAX - total)); total += shown.length;
+    return { k, label, list: shown };
+  }).filter(x => x.list.length);
+  const pagesTxt = f.kind === 'pdf' ? `${pl(f.pages, 'página', 'páginas')}${f.total > f.pages ? ` (das ${f.total}; li as primeiras ${PDF_MAX_PAGES})` : ''}` : f.kind === 'pptx' ? pl(f.pages, 'slide', 'slides') : '';
+  f.flat = [];
+  openDialog(`<h3>Flashcards do arquivo</h3>
+    <p class="muted small">${esc(f.name)}${pagesTxt ? ' · ' + pagesTxt : ''} · ${f.text.length.toLocaleString('pt-BR')} caracteres de texto.</p>
+    ${total ? `<p class="small">O app achou <b>${pl(total, 'flashcard', 'flashcards')}</b> no texto, procurando definições, listas, prazos e números e artigos de lei. Tire a marca dos que não quiser. Para cards mais caprichados, use “Pedir ao Claude”.</p>
+    <div class="fpick">${groups.map(gr => `<fieldset class="fgrp"><legend><label class="inline"><input type="checkbox" data-grp="${gr.k}" checked> ${esc(gr.label)} (${gr.list.length})</label></legend>
+      ${gr.list.map(c => { const i = idx++; f.flat.push(c); return `<label class="fopt"><input type="checkbox" name="c${i}" value="1" data-g="${gr.k}" checked><span><b>${esc(clip(c.front, 220))}</b><br><span class="muted">${esc(clip(c.back, 260))}</span></span></label>`; }).join('')}</fieldset>`).join('')}</div>`
+    : `<p>Não achei pontos que virem flashcard sozinhos nesse texto (definições, listas, prazos). Use “Pedir ao Claude” para ele montar os cards a partir do arquivo.</p>`}
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button type="button" class="btn" data-act="fileclaude">Pedir ao Claude</button>${total ? `<button class="btn pri" id="fc-ok">Criar os cards marcados</button>` : ''}</div>`,
+  d => {
+    const pick = f.flat.filter((c, i) => d['c' + i]);
+    if (!pick.length) { toast('Marque pelo menos um card'); return false; }
+    const have2 = new Set(S.cards.map(c => cardKey(c.subjectId, c.front))), made = [];
+    commit(`${pl(pick.length, 'flashcard criado', 'flashcards criados')} do arquivo ${clip(f.name, 40)}`, st => {
+      const nn = st.notes.find(x => x.id === f.noteId) || n;
+      for (const c of pick) {
+        const k = cardKey(nn.subjectId, c.front); if (have2.has(k)) continue; have2.add(k);
+        const card = newCard(st, nn.subjectId, nn.topicId, '', c.front, c.back, nn.id); card.file = f.name; st.cards.push(card); made.push(card.id);
+      }
+    });
+    setTimeout(() => dlgAnki(S.cards.filter(c => made.includes(c.id)), `Mandar os ${pl(made.length, 'card novo', 'cards novos')} para o Anki?`), 60);
+    return false;
+  });
+}
+function fileClaude() {
+  const f = fileRead; if (!f) return toast('Envie o arquivo de novo');
+  const n = noteById(f.noteId); if (!n) return;
+  const txt = claudeText([{ ...n, id: '-', title: `${n.title || 'Aula'} (arquivo ${f.name})`, text: f.text }], { cards: true, fromFile: f.name });
+  claudeOut = { txt, ids: [] };
+  openDialog(`<h3>Pedir ao Claude os flashcards do arquivo</h3>
+    <ol class="small" style="padding-left:20px">
+      <li>Copie o texto abaixo (já vai com o pedido e o conteúdo do arquivo) e cole numa conversa com o Claude.${txt.length > 150000 ? ' O texto é grande: se preferir, baixe o .txt e anexe na conversa.' : ''}</li>
+      <li>Copie a resposta dele e volte nesta anotação.</li>
+      <li>Em “Arquivos da aula”, use “Importar do Claude”: os cards entram ligados a este arquivo.</li></ol>
+    <textarea readonly id="tc-txt" style="min-height:200px;font-size:13px">${esc(txt.length > 400000 ? txt.slice(0, 400000) + '\n…' : txt)}</textarea>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Fechar</button><button type="button" class="btn" data-act="tcdown">Baixar .txt</button><button class="btn pri" autofocus>Copiar texto</button></div>`,
+  () => {
+    const fallback = () => { const t = $('#tc-txt'); if (t) { t.focus(); t.select(); } toast('O texto está selecionado. Use Ctrl+C para copiar.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => { closeDialog(); toast('Texto copiado. Cole numa conversa com o Claude.'); }).catch(fallback);
+    else fallback();
+    return false;
+  });
+}
+// arquivos já usados nesta anotação (vêm dos cards) + o último lido
+function noteFilesHTML(n) {
+  const byFile = new Map();
+  for (const c of S.cards) if (c.noteId === n.id && c.file) (byFile.get(c.file) || byFile.set(c.file, []).get(c.file)).push(c);
+  const cur = fileRead && fileRead.noteId === n.id ? fileRead : null;
+  if (cur && !byFile.has(cur.name)) byFile.set(cur.name, []);
+  const rows = [...byFile].map(([name, cs]) => {
+    const fresh = cs.filter(c => !c.exportedAt).length, isCur = cur && cur.name === name;
+    return `<div class="frow"><div class="grow"><b>${esc(name)}</b><div class="muted small">${cs.length ? pl(cs.length, 'flashcard', 'flashcards') + (fresh ? `, ${fresh} ainda fora do Anki` : ', todos no Anki') : 'nenhum card ainda'}${isCur ? ' · lido agora' : ''}</div></div>
+      <div class="row">${isCur ? `<button class="btn sm" data-act="filecards">Gerar flashcards</button><button class="btn sm" data-act="fileclaude">Pedir ao Claude</button>` : ''}
+      <button class="btn sm" data-act="fileimport" data-id="${n.id}" data-file="${esc(name)}">Importar do Claude</button>
+      ${cs.length ? `<button class="btn sm pri" data-act="fileanki" data-id="${n.id}" data-file="${esc(name)}">Mandar para o Anki</button>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="sp"></div><section class="card" id="noteFiles"><div class="row between"><div><h3 style="margin:0">Arquivos da aula</h3>
+    <p class="muted small" style="margin:2px 0 0">Envie o PDF (ou Word, PowerPoint, texto) da aula: o app lê o texto e monta flashcards. O arquivo fica só no seu navegador, não é enviado.</p></div>
+    <label class="btn" for="noteFile">Enviar arquivo</label><input type="file" id="noteFile" data-id="${n.id}" accept="${FILE_ACCEPT}" hidden></div>
+    ${rows ? `<div style="margin-top:10px">${rows}</div>` : ''}</section>`;
+}
+
+// ---- Anki direto, pelo AnkiConnect (add-on do Anki do computador) ----
+const ANKI_URL = 'http://127.0.0.1:8765', ANKI_ADDON = '2055492159';
+class AnkiErr extends Error { constructor(kind, msg) { super(msg || kind); this.kind = kind; } }
+async function ankiCall(action, params) {
+  let res;
+  try { res = await fetch(ANKI_URL, { method: 'POST', body: JSON.stringify({ action, version: 6, params: params || {} }) }); }
+  catch (e) { throw new AnkiErr('off'); }
+  let j; try { j = await res.json(); } catch (e) { throw new AnkiErr('off'); }
+  if (j && j.error) throw new AnkiErr('api', String(j.error));
+  return j ? j.result : null;
+}
+// manda os cards; devolve {added, dup, deck, model}
+async function ankiSendCards(list, deck) {
+  const perm = await ankiCall('requestPermission');
+  if (!perm || perm.permission !== 'granted') throw new AnkiErr('denied');
+  if (perm.requireApiKey || perm.requireApikey) throw new AnkiErr('key');
+  const models = await ankiCall('modelNames') || [];
+  const nm = s => normName(s);
+  const model = models.find(m => ['basic', 'basico'].includes(nm(m))) || models.find(m => /^bas/.test(nm(m)) && !/revers|invert|digit|type|opcional|optional/.test(nm(m)));
+  if (!model) throw new AnkiErr('model');
+  const fields = await ankiCall('modelFieldNames', { modelName: model });
+  if (!fields || fields.length < 2) throw new AnkiErr('model');
+  const f = s => esc(String(s ?? '')).replace(/\r?\n/g, '<br>');
+  const tag = s => normName(s).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const deckOf = c => `${deck}::${subjName(c.subjectId).replace(/::/g, ':')}`.replace(/["\t\r\n]/g, ' ');
+  for (const d of new Set(list.map(deckOf))) await ankiCall('createDeck', { deck: d });
+  const notes = list.map(c => ({ deckName: deckOf(c), modelName: model, fields: { [fields[0]]: f(c.front), [fields[1]]: f(c.back) },
+    tags: ['meus_estudos', tag(subjName(c.subjectId)), tag(c.topicName || ''), c.file ? tag(c.file.replace(/\.[a-z0-9]+$/i, '')) : ''].filter(Boolean),
+    options: { allowDuplicate: false, duplicateScope: 'deck' } }));
+  const can = await ankiCall('canAddNotes', { notes });
+  const okNotes = notes.filter((x, i) => can && can[i]);
+  let added = 0;
+  if (okNotes.length) { const ids = await ankiCall('addNotes', { notes: okNotes }); added = (ids || []).filter(Boolean).length; }
+  return { added, dup: notes.length - okNotes.length, failed: okNotes.length - added, deck, model };
+}
+function ankiErrText(e) {
+  const k = e && e.kind;
+  if (k === 'denied') return '<p>O Anki não deu permissão. Clique de novo em “Mandar direto” e, na janela que abrir no Anki, escolha <b>Sim</b>.</p>';
+  if (k === 'key') return '<p>O AnkiConnect está com chave de acesso (apiKey) ligada. Tire a chave nas configurações do add-on ou use o arquivo.</p>';
+  if (k === 'model') return '<p>Não achei o tipo de nota “Básico” no seu Anki. Use o arquivo, ou crie o tipo “Básico” em Ferramentas › Gerenciar tipos de nota.</p>';
+  if (k === 'api') return `<p>O Anki respondeu com um erro: ${esc(clip(e.message, 200))}</p>`;
+  return `<p>Não consegui falar com o Anki deste computador. Confira:</p>
+    <ol class="small" style="padding-left:20px"><li>O Anki está aberto.</li>
+    <li>O add-on <b>AnkiConnect</b> está instalado: no Anki, Ferramentas › Complementos › Obter complementos, código <b>${ANKI_ADDON}</b>, e reinicie o Anki.</li>
+    <li>Se o navegador perguntar se o site pode acessar dispositivos da rede local, permita.</li></ol>
+    <p class="muted small">Funciona no Anki do computador. No celular, use “Baixar arquivo” e importe no computador.</p>`;
 }
 
 // ---- telas ----
@@ -1770,11 +2162,13 @@ function viewNota(id) {
       <button class="btn sm" data-act="notecards" data-id="${n.id}">Criar cards das linhas com ::</button></div>
     <p class="muted small" style="margin:8px 0 0">Dica: escreva “Prazo do mandado de segurança :: 120 dias” para virar um flashcard na hora. Para o Claude fazer os cards do texto todo, use “Mandar para o Claude” na lista de anotações.</p>
   </div>
-  ${cs.length ? `<div class="sp"></div><section class="card"><h3>Flashcards desta anotação (${cs.length})</h3>${cs.map(cardRow).join('')}</section>` : ''}`;
+  ${noteFilesHTML(n)}
+  ${cs.length ? `<div class="sp"></div><section class="card"><div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Flashcards desta anotação (${cs.length})</h3>
+    <button class="btn sm pri" data-act="noteanki" data-id="${n.id}">Mandar todos para o Anki</button></div>${cs.map(cardRow).join('')}</section>` : ''}`;
 }
 function cardRow(c) {
-  return `<div class="fc"><div class="f">${esc(c.front)}</div><div class="b">${esc(c.back)}</div>
-    <div class="acts">${c.exportedAt ? '<span class="chip ok" title="Já baixado para o Anki">Anki</span>' : '<span class="chip">novo</span>'}
+  return `<div class="fc"><div class="f">${esc(c.front)}</div><div class="b">${esc(c.back)}${c.file ? `<div class="muted small">Do arquivo ${esc(c.file)}</div>` : ''}</div>
+    <div class="acts">${c.exportedAt ? '<span class="chip ok" title="Já mandado para o Anki">Anki</span>' : '<span class="chip">novo</span>'}
     <button class="ic" data-act="editcard" data-id="${c.id}" aria-label="Editar flashcard">✎</button><button class="ic" data-act="delcard" data-id="${c.id}" aria-label="Excluir flashcard">✕</button></div></div>`;
 }
 function viewFlashcards() {
@@ -1785,8 +2179,8 @@ function viewFlashcards() {
   const order = Object.keys(groups).sort((a, b) => subjName(a).localeCompare(subjName(b), 'pt-BR'));
   const MAX = 400; let shown = 0;
   return storageBanner() + `
-  <div class="row between" style="margin-bottom:12px"><div><h2>Flashcards</h2><p class="muted" style="margin:0">${pl(list.length, 'card', 'cards')}${fresh ? `, ${fresh} ainda não ${fresh === 1 ? 'baixado' : 'baixados'} para o Anki` : ''}.</p></div>
-    <button class="btn pri" data-act="anki" ${list.length ? '' : 'disabled'}>Baixar para o Anki</button></div>
+  <div class="row between" style="margin-bottom:12px"><div><h2>Flashcards</h2><p class="muted" style="margin:0">${pl(list.length, 'card', 'cards')}${fresh ? `, ${fresh} ainda não ${fresh === 1 ? 'mandado' : 'mandados'} para o Anki` : ''}.</p></div>
+    <button class="btn pri" data-act="anki" ${list.length ? '' : 'disabled'}>Mandar para o Anki</button></div>
   ${subTabs('flashcards')}
   <div class="toolbar">${subjFilterSel()}<span class="grow"></span><button class="btn" data-act="newcard">+ Novo card</button><button class="btn" data-act="importclaude">Importar do Claude</button></div>
   ${!list.length ? `<div class="card empty"><h2>Nenhum flashcard ainda</h2><p class="muted">Eles chegam de três jeitos: pelo Claude (em Anotações, “Mandar para o Claude” e depois “Importar do Claude”), das linhas “pergunta :: resposta” de uma anotação, ou criados aqui em “+ Novo card”.</p></div>`
@@ -2242,7 +2636,7 @@ function viewAjustes() {
       <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
     </section>
   </div>
-  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias com os assuntos do edital do INSS, cronograma, anotações, flashcards para o Anki, banco de questões, estatísticas, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias com os assuntos do edital do INSS, cronograma, anotações, flashcards de PDF e outros arquivos, envio para o Anki, banco de questões, estatísticas, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
 }
 
 function syncCard() {
@@ -2455,9 +2849,15 @@ document.addEventListener('click', e => {
         commit('Anotação excluída', st => { st.notes = st.notes.filter(x => x.id !== id); }); location.hash = 'anotacoes'; }); break; }
     case 'notecards': makeNoteCards(id); break;
     case 'toclaude': dlgToClaude(); break;
-    case 'tcdown': if (claudeOut) { const o = claudeOut; download(`anotacoes-para-o-claude-${today()}.txt`, o.txt).then(done => { if (done) { markSent(o.ids); toast('Arquivo baixado. Anexe ou cole numa conversa com o Claude.'); } }); } break;
+    case 'tcdown': if (claudeOut) { const o = claudeOut; download(`${o.ids.length ? 'anotacoes' : 'arquivo'}-para-o-claude-${today()}.txt`, o.txt).then(done => { if (done) { markSent(o.ids); toast('Arquivo baixado. Anexe ou cole numa conversa com o Claude.'); } }); } break;
     case 'importclaude': dlgImport(); break;
-    case 'importback': dlgImport(importDraft); break;
+    case 'filecards': dlgFileCards(); break;
+    case 'fileclaude': fileClaude(); break;
+    case 'fileimport': dlgImport('', { noteId: id, file: el.dataset.file }); break;
+    case 'fileanki': { const cs = S.cards.filter(c => c.noteId === id && c.file === el.dataset.file); if (cs.length) dlgAnki(cs, 'Mandar os cards de ' + clip(el.dataset.file, 40) + ' para o Anki'); break; }
+    case 'noteanki': { const cs = S.cards.filter(c => c.noteId === id); if (cs.length) dlgAnki(cs, 'Mandar os cards desta anotação para o Anki'); break; }
+    case 'ankisend': ankiSendNow(); break;
+    case 'importback': dlgImport(importDraft, importCtx); break;
     case 'newcard': dlgCard(); break;
     case 'editcard': dlgCard(S.cards.find(c => c.id === id)); break;
     case 'delcard': commit('Flashcard excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); break;
@@ -2480,6 +2880,15 @@ document.addEventListener('click', e => {
     }); break;
   }
 });
+// arrastar o arquivo da aula para a área "Arquivos da aula"
+document.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('#noteFiles'); if (z) { e.preventDefault(); z.classList.add('drag'); } });
+document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('#noteFiles'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('drag'); });
+document.addEventListener('drop', e => {
+  const z = e.target.closest && e.target.closest('#noteFiles'); if (!z) return;
+  e.preventDefault(); z.classList.remove('drag');
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0], inp = $('#noteFile');
+  if (f && inp) processNoteFile(inp.dataset.id, f);
+});
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset && el.dataset.act === 'study') {
@@ -2496,6 +2905,8 @@ document.addEventListener('change', e => {
   if (el.id === 'stper') { stPeriod = el.value; render(); }
   if (el.id === 'qstatus') { qStatus = el.value; render(); }
   if (el.id === 'qshuffle') { qShuffle = el.checked; }
+  if (el.id === 'noteFile' && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; processNoteFile(el.dataset.id, f); }
+  if (el.dataset && el.dataset.grp) form.querySelectorAll(`[data-g="${el.dataset.grp}"]`).forEach(x => { x.checked = el.checked; });
   if (el.id === 'imc-f' && el.files && el.files[0]) {
     const r = new FileReader();
     r.onload = () => { const t = $('#imc-t'); if (t) t.value = String(r.result); }; r.onerror = () => toast('Não consegui ler o arquivo');
@@ -2605,7 +3016,7 @@ async function start(hotData) {
   render();
   if (Sync.ready) syncNow(); else if (!Sync.on) autoEdital();
   try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-  window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow }; // usado nos testes
+  window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile } }; // usado nos testes
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => S);

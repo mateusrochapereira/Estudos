@@ -1,6 +1,6 @@
 // Service worker do app "Meus estudos": guarda só os arquivos do app (nunca os seus dados)
 // para que ele abra mesmo sem internet. Busca sempre a versão nova quando há conexão.
-const CACHE = 'meus-estudos-app-v10'; // app 1.8.0
+const CACHE = 'meus-estudos-app-v11'; // app 1.9.0
 const FILES = ['./', './index.html'];
 
 self.addEventListener('install', e => {
@@ -11,8 +11,19 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const req = e.request;
-  // só arquivos do próprio site; a API do GitHub (seus dados) nunca passa pelo cache
+  // só arquivos do próprio site; a API do GitHub (seus dados) e o Anki nunca passam pelo cache
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // o leitor de PDF (pasta vendor, com a versão no nome) não muda: usa o guardado e só baixa na primeira vez
+  if (new URL(req.url).pathname.includes('/vendor/')) {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE), hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res && res.ok && res.type === 'basic') cache.put(req, res.clone());
+      return res;
+    })());
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {

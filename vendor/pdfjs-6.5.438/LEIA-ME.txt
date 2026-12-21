@@ -1,0 +1,2 @@
+Leitor de PDF do Mozilla (pdf.js), versão 6.5.438, pacote pdfjs-dist (versão "legacy", para navegadores mais antigos).
+Usado só para ler o texto dos PDFs enviados nas anotações, no próprio navegador. Licença Apache 2.0 em LICENSE.txt.
