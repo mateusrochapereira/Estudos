@@ -165,6 +165,27 @@ a.subj{display:block;text-decoration:none;color:inherit}
 .fc .acts{display:flex;align-items:center;gap:2px}
 @media(max-width:720px){.fc{grid-template-columns:1fr}}
 details summary{cursor:pointer;font-weight:600}
+/* questões */
+.qrow{display:flex;gap:10px;padding:12px 0 12px 12px;border-bottom:1px solid var(--line);border-left:4px solid var(--c,#888);align-items:flex-start;margin-bottom:2px}
+.qrow:last-child{border-bottom:0}
+.qrow .info{flex:1}
+.qrow .acts{display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-content:flex-end}
+.qtext{white-space:pre-wrap;font-size:17px;line-height:1.6;margin:12px 0 14px}
+label.opt{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 8px;cursor:pointer;font-weight:500;font-size:16px;position:relative}
+label.opt:hover{border-color:var(--soft)}
+label.opt input{position:absolute;opacity:0;width:1px;height:1px}
+label.opt .lt{flex:none;width:30px;height:30px;border-radius:50%;border:2px solid var(--soft);display:grid;place-items:center;font-weight:700;font-size:14px}
+label.opt:has(input:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
+label.opt:has(input:checked){border-color:var(--acc)}
+label.opt:has(input:checked) .lt{background:var(--acc);border-color:var(--acc);color:#fff}
+label.opt.right{border-color:var(--ok);background:light-dark(#e9f7f0,#123326)}
+label.opt.right .lt{background:var(--ok);border-color:var(--ok);color:#fff}
+label.opt.wrong{border-color:var(--danger);background:light-dark(#fdecea,#3a1715)}
+label.opt.wrong .lt{background:var(--danger);border-color:var(--danger);color:#fff}
+label.opt:has(input:disabled){cursor:default}
+.fb{border-radius:12px;padding:12px 14px;margin:6px 0 10px}
+.fb.ok{background:light-dark(#e9f7f0,#123326);color:light-dark(#0f5c3c,#bdf0d6)}
+.fb.no{background:light-dark(#fdecea,#3a1715);color:light-dark(#8a1f1a,#ffc9c4)}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
 </style>
 </head>
@@ -181,6 +202,7 @@ details summary{cursor:pointer;font-weight:600}
       <a href="#cronograma" data-v="cronograma">Cronograma</a>
       <a href="#materias" data-v="materias">Matérias</a>
       <a href="#anotacoes" data-v="anotacoes">Anotações</a>
+      <a href="#questoes" data-v="questoes">Questões</a>
       <a href="#ajustes" data-v="ajustes">Backup e ajustes</a>
     </nav>
   </div>
@@ -219,7 +241,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -237,7 +259,8 @@ const empty = () => ({
   // fase 2 (app 1.3.0), sem mudar o formato: os campos novos ficam dentro das listas que já existiam
   notes: [],      // anotações de aula: {id, subjectId, topicId, title, date, text, createdAt, updatedAt, sentAt}
   cards: [],      // flashcards: {id, subjectId, topicId, topicName, noteId, front, back, createdAt, exportedAt}
-  questions: [], attempts: [] // fases 3 e 4
+  questions: [], // banco de questões (fase 3): {id, subjectId, topicId, topicName, type 'me'|'ce', text, options, answer, explanation, source, createdAt}
+  attempts: []    // respostas: {id, questionId, subjectId, subjectName, topicId, topicName, date, at, chosen, correct, total, right}
 });
 // Ciclo atual do Mateus (dados iniciais da migração). Os ids são fixos para que dois
 // computadores que migrem ao mesmo tempo gerem exatamente os mesmos registros.
@@ -362,6 +385,9 @@ function undo() {
   S = normalize(JSON.parse(prev));
   // o texto digitado nas anotações não volta atrás pelo "Desfazer" (lá vale o Ctrl+Z da própria caixa de texto)
   S.notes.forEach(n => { const c = cur.notes.find(x => x.id === n.id); if (c && String(c.updatedAt || '') > String(n.updatedAt || '')) { n.text = c.text; n.updatedAt = c.updatedAt; } });
+  // as respostas dadas no modo de resolver também ficam (elas não passam pelo "Desfazer")
+  const had = new Set(S.attempts.map(a => a.id));
+  S.attempts.push(...cur.attempts.filter(a => a.questionId && !had.has(a.id)));
   Store.save(S); touch('Desfaz a última mudança'); render(); toast('Desfeito');
 }
 
@@ -594,14 +620,14 @@ async function runSync() {
 }
 
 /* ---- conflitos ---- */
-const FIELD = { text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
+const FIELD = { options: 'alternativas', answer: 'gabarito', explanation: 'comentário', source: 'fonte', type: 'tipo', text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
 function conflictLabel(c, st) {
   if (c.col === 'settings') return (c.field === 'cycleCount' ? 'Ciclo de estudo · ' : 'Ajustes · ') + (FIELD[c.field] || c.field);
   const x = st[c.col].find(y => y.id === c.id) || {};
   const sn = id => ((st.subjects.find(y => y.id === id) || {}).name || 'matéria');
   const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}`,
     cycleBlocks: `Ciclo · ${x.name}`, cycleItems: `Ciclo · ${x.name}`, cycleChecks: 'Ciclo · marcação', cycleHistory: `Ciclo nº ${x.number} concluído`,
-    notes: `Anotação “${x.title || 'sem título'}”`, cards: `Flashcard “${clip(x.front, 50)}”` }[c.col] || 'Item';
+    notes: `Anotação “${x.title || 'sem título'}”`, cards: `Flashcard “${clip(x.front, 50)}”`, questions: `Questão “${clip(x.text, 50)}”`, attempts: 'Resposta de questão' }[c.col] || 'Item';
   return `${what} · ${FIELD[c.field] || c.field}`;
 }
 function showVal(c, v, st) {
@@ -1298,22 +1324,47 @@ R: Não. Só o ato anulável (vício sanável) pode ser convalidado.`;
 const FORMAT_RULES_CARDS = `- "#materia:" e "#assunto:" valem para todos os itens de baixo, até aparecer outro.
 - Cada flashcard começa com "P:" (a pergunta) e tem "R:" (a resposta). Os dois podem ter mais de uma linha.
 - Deixe uma linha em branco entre um item e outro.`;
-function claudeText(list) {
+const FORMAT_QUESTIONS = `#materia: Direito Constitucional
+#assunto: Direitos e garantias fundamentais
+Q: Segundo a Constituição Federal, as normas definidoras dos direitos e garantias fundamentais têm aplicação
+A) mediata, dependendo sempre de lei.
+B) imediata.
+C) apenas depois de regulamentadas pelo Congresso Nacional.
+D) somente aos brasileiros natos.
+E) apenas durante o estado de defesa.
+Gabarito: B
+Comentário: Art. 5º, § 1º, da CF: as normas definidoras dos direitos e garantias fundamentais têm aplicação imediata.
+
+Q: A casa é asilo inviolável do indivíduo, mas é possível entrar nela sem o consentimento do morador, durante o dia, por determinação judicial.
+Gabarito: Certo
+Comentário: Art. 5º, XI, da CF.`;
+const FORMAT_RULES_QUESTIONS = `- Cada questão começa com "Q:" (o enunciado, pode ter várias linhas).
+- Múltipla escolha: as alternativas vêm em seguida, uma por linha, de "A)" até no máximo "E)".
+- Certo ou errado: sem alternativas.
+- "Gabarito:" com a letra certa, ou "Certo" ou "Errado".
+- "Comentário:" (opcional) explica o gabarito. Pode ter várias linhas.`;
+function claudeText(list, o = { cards: true }) {
   const blocks = [...list].sort((a, b) => subjName(a.subjectId).localeCompare(subjName(b.subjectId), 'pt-BR') || String(a.date).localeCompare(String(b.date))).map(n =>
     `#materia: ${subjName(n.subjectId)}\n#assunto: ${noteTopic(n) || n.title || 'Geral'}\n#aula: ${n.title || 'sem título'} (${fmt(n.date)})\n\n${String(n.text).trim()}`);
-  return `Oi, Claude! Estas são minhas anotações de aula para concurso. Transforme o conteúdo em flashcards para eu revisar no Anki.
+  const what = o.cards && o.questions ? 'flashcards para eu revisar no Anki e questões de concurso para eu treinar' : o.questions ? 'questões de concurso para eu treinar' : 'flashcards para eu revisar no Anki';
+  const qtype = { me: 'de múltipla escolha, com 5 alternativas (A a E)', ce: 'de certo ou errado, no estilo Cebraspe', mix: 'metade de múltipla escolha (A a E) e metade de certo ou errado, no estilo Cebraspe' }[o.qtype || 'me'];
+  const tips = [];
+  if (o.cards) tips.push('- Flashcards: um para cada ideia que pode cair em prova (conceitos, prazos, exceções, listas curtas, diferenças entre institutos, pegadinhas). Pergunta curta e direta na frente; resposta objetiva no verso.');
+  if (o.questions) tips.push(`- Questões: cerca de ${o.qn || 5} por anotação, ${qtype}. Nível de concurso, cobrando o que está nas anotações, com alternativas erradas plausíveis e um comentário curto que explique o gabarito.`);
+  const fmts = [o.cards && `${o.questions ? 'Flashcards:\n' : ''}${FORMAT_CARDS}`, o.questions && `${o.cards ? 'Questões:\n' : ''}${FORMAT_QUESTIONS}`].filter(Boolean).join('\n\n');
+  const rules = [o.cards && FORMAT_RULES_CARDS, o.questions && FORMAT_RULES_QUESTIONS].filter(Boolean).join('\n');
+  return `Oi, Claude! Estas são minhas anotações de aula para concurso. Transforme o conteúdo em ${what}.
 
 Como fazer:
-- Um flashcard para cada ideia que pode cair em prova: conceitos, prazos, exceções, listas curtas, diferenças entre institutos e pegadinhas.
-- Pergunta curta e direta na frente; resposta objetiva no verso.
-- Use o conteúdo das anotações. Se encontrar algo errado nelas, faça o card com a informação correta.
+${tips.join('\n')}
+- Use o conteúdo das anotações. Se encontrar algo errado nelas, use a informação correta.
 - Copie o nome da matéria exatamente como está em "#materia:" nas anotações.
-- Responda só com os flashcards, dentro de um bloco de código, neste formato (é o formato que o meu app de estudos lê):
+- Responda só com os itens, dentro de um bloco de código, neste formato (é o formato que o meu app de estudos lê):
 
-${FORMAT_CARDS}
+${fmts}
 
 Regras do formato:
-${FORMAT_RULES_CARDS}
+${rules}
 
 === MINHAS ANOTAÇÕES ===
 
@@ -1327,15 +1378,28 @@ function dlgToClaude() {
   if (!pool.length) return toast(fSubj ? 'Nenhuma anotação com texto nesta matéria' : 'Nenhuma anotação com texto ainda');
   const fresh = pool.filter(noteUnsent);
   openDialog(`<h3>Mandar anotações para o Claude</h3>
-    <p class="muted">O app monta um texto com as anotações e o pedido pronto. Você cola numa conversa com o Claude, ele devolve os flashcards e você traz de volta em “Importar do Claude”.</p>
+    <p class="muted">O app monta um texto com as anotações e o pedido pronto. Você cola numa conversa com o Claude, ele devolve os flashcards e as questões, e você traz de volta em “Importar do Claude”.</p>
     <div class="field"><label>Quais anotações${fSubj ? ' de ' + esc(subjName(fSubj)) : ''}</label><div class="radios" style="flex-direction:column">
       <label><input type="radio" name="which" value="new" ${fresh.length ? 'checked' : 'disabled'}> Novas ou mudadas desde o último envio (${fresh.length})</label>
       <label><input type="radio" name="which" value="all" ${fresh.length ? '' : 'checked'}> Todas (${pool.length})</label></div></div>
+    <div class="field"><label>O que pedir ao Claude</label><div class="radios">
+      <label><input type="radio" name="what" value="cards" ${S.settings.claudeWhat === 'cards' ? 'checked' : ''}> Flashcards</label>
+      <label><input type="radio" name="what" value="questions" ${S.settings.claudeWhat === 'questions' ? 'checked' : ''}> Questões</label>
+      <label><input type="radio" name="what" value="both" ${!['cards', 'questions'].includes(S.settings.claudeWhat) ? 'checked' : ''}> Os dois</label></div></div>
+    <div class="grid g2" style="gap:0 14px">
+      <div class="field"><label for="tc-qt">Tipo de questão</label><select id="tc-qt" name="qtype">${[['me', 'Múltipla escolha (A a E)'], ['ce', 'Certo ou errado'], ['mix', 'As duas']].map(([v, l]) => `<option value="${v}" ${v === (S.settings.claudeQType || 'me') ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="tc-qn">Questões por anotação</label><input type="number" id="tc-qn" name="qn" min="1" max="30" value="${S.settings.claudeQN || 5}"></div></div>
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Montar o texto</button></div>`,
-  d => { showClaudeText(d.which === 'new' ? fresh : pool); return false; });
+  d => {
+    const what = ['cards', 'questions'].includes(d.what) ? d.what : 'both', qtype = ['me', 'ce', 'mix'].includes(d.qtype) ? d.qtype : 'me', qn = Math.max(1, Math.min(30, Math.round(+d.qn) || 5));
+    if (S.settings.claudeWhat !== what || S.settings.claudeQType !== qtype || S.settings.claudeQN !== qn)
+      commit(null, st => Object.assign(st.settings, { claudeWhat: what, claudeQType: qtype, claudeQN: qn }), false);
+    showClaudeText(d.which === 'new' ? fresh : pool, { cards: what !== 'questions', questions: what !== 'cards', qtype, qn });
+    return false;
+  });
 }
-function showClaudeText(list) {
-  claudeOut = { txt: claudeText(list), ids: list.map(n => n.id) };
+function showClaudeText(list, o) {
+  claudeOut = { txt: claudeText(list, o), ids: list.map(n => n.id) };
   openDialog(`<h3>Texto para o Claude</h3>
     <p class="muted small">${pl(list.length, 'anotação', 'anotações')}. Copie, cole numa conversa com o Claude e depois cole a resposta dele em “Importar do Claude”.</p>
     <textarea readonly id="tc-txt" style="min-height:260px;font-size:13px">${esc(claudeOut.txt)}</textarea>
@@ -1365,6 +1429,7 @@ function parseImport(txt) {
   let subject = '', topicN = '', cur = null, field = null;
   const end = () => {
     if (!cur) return;
+    if (cur.kind === 'q') { finishQuestion(cur, out); cur = null; field = null; return; }
     for (const k of ['front', 'back']) if (typeof cur[k] === 'string') cur[k] = cur[k].replace(/\s+$/, '').replace(/^\s*\n/, '').trim();
     const what = `“${clip(cur.front, 60)}”`;
     if (!cur.subject) out.problems.push(`Sem “#materia:” antes do card ${what}`);
@@ -1381,6 +1446,15 @@ function parseImport(txt) {
     if ((m = l.match(/^#?\s*assunto\s*:\s*(.*)$/i))) { end(); topicN = m[1].trim(); continue; }
     if (/^#\s*aula\s*:/i.test(l)) { end(); continue; }
     if ((m = l.match(/^(?:P|Pergunta|Frente)\s*:\s*(.*)$/i))) { end(); cur = { kind: 'card', subject, topic: topicN, front: m[1], back: '' }; field = 'front'; continue; }
+    if ((m = l.match(/^(?:Q|Quest[aã]o(?:\s+\d+)?|Enunciado|Item)\s*:\s*(.*)$/i))) { end(); cur = { kind: 'q', subject, topic: topicN, text: m[1], options: [], answerRaw: '', explanation: '', source: '' }; field = 'text'; continue; }
+    if (cur && cur.kind === 'q') {
+      // alternativa: a próxima letra esperada (A, depois B...), com ")" ou "." ou "-"
+      if ((field === 'text' || field === 'opt') && (m = l.match(/^\(?([A-E])\s*[).\-–]\s*(.*)$/)) && m[1] === LETTERS[cur.options.length]) { cur.options.push(m[2]); field = 'opt'; continue; }
+      if ((m = l.match(/^(?:Gabarito|Resposta(?:\s+certa|\s+correta)?)\s*:\s*(.*)$/i))) { cur.answerRaw = m[1].trim(); field = null; continue; }
+      if ((m = l.match(/^(?:Coment[aá]rio|Explica[cç][aã]o|Justificativa)\s*:\s*(.*)$/i))) { cur.explanation = m[1]; field = 'explanation'; continue; }
+      if ((m = l.match(/^(?:Fonte|Banca)\s*:\s*(.*)$/i))) { cur.source = m[1].trim(); continue; }
+      if (field === 'opt') { cur.options[cur.options.length - 1] += '\n' + raw.replace(/\s+$/, ''); continue; }
+    }
     if (cur && cur.kind === 'card' && field === 'front' && (m = l.match(/^(?:R|Resposta|Verso)\s*:\s*(.*)$/i))) { cur.back = m[1]; field = 'back'; continue; }
     if (cur && field) { cur[field] += '\n' + raw.replace(/\s+$/, ''); continue; }
   }
@@ -1389,9 +1463,14 @@ function parseImport(txt) {
 }
 // aplica num estado (usado de verdade e numa cópia, para mostrar a prévia)
 function applyImport(st, p) {
-  const r = { cards: 0, dup: 0, newSubjects: [] };
+  const r = { cards: 0, qs: 0, dup: 0, newSubjects: [] };
   const before = new Set(st.subjects.map(s => s.id));
-  const haveC = new Set(st.cards.map(c => cardKey(c.subjectId, c.front)));
+  const haveC = new Set(st.cards.map(c => cardKey(c.subjectId, c.front))), haveQ = new Set(st.questions.map(q => qKey(q.subjectId, q.text)));
+  for (const q of p.questions) {
+    const sid = ensureSubject(st, q.subject), k = qKey(sid, q.text);
+    if (haveQ.has(k)) { r.dup++; continue; }
+    haveQ.add(k); st.questions.push(newQuestion(st, sid, q.topic, q)); r.qs++;
+  }
   const findTopic = (sid, name) => name ? st.topics.find(t => t.subjectId === sid && normName(t.title) === normName(name)) : null;
   for (const c of p.cards) {
     const sid = ensureSubject(st, c.subject), k = cardKey(sid, c.front);
@@ -1405,10 +1484,11 @@ function applyImport(st, p) {
   return r;
 }
 const formatHelp = () => `<details class="small" style="margin-bottom:12px"><summary>Ver o formato que o app lê</summary>
-  <pre>${esc(FORMAT_CARDS)}</pre><p class="muted small">${esc(FORMAT_RULES_CARDS).replace(/\n/g, '<br>')}</p></details>`;
+  <p class="small" style="margin-top:8px"><b>Flashcards</b></p><pre>${esc(FORMAT_CARDS)}</pre><p class="muted small">${esc(FORMAT_RULES_CARDS).replace(/\n/g, '<br>')}</p>
+  <p class="small"><b>Questões</b></p><pre>${esc(FORMAT_QUESTIONS)}</pre><p class="muted small">${esc(FORMAT_RULES_QUESTIONS).replace(/\n/g, '<br>')}</p></details>`;
 function dlgImport(txt = '') {
   openDialog(`<h3>Importar do Claude</h3>
-    <p class="muted small">Cole a resposta do Claude (pode colar tudo: o app pega só os flashcards) ou escolha um arquivo .txt.</p>
+    <p class="muted small">Cole a resposta do Claude (pode colar tudo: o app pega só os flashcards e as questões) ou escolha um arquivo .txt.</p>
     <div class="field"><label for="imc-f">Arquivo (opcional)</label><input type="file" id="imc-f" accept=".txt,.md,text/plain"></div>
     <div class="field"><label for="imc-t">Texto</label><textarea id="imc-t" name="t" style="min-height:200px" autofocus>${esc(txt)}</textarea></div>
     ${formatHelp()}
@@ -1417,16 +1497,17 @@ function dlgImport(txt = '') {
     const t = String(d.t || '');
     if (!t.trim()) { toast('Cole a resposta do Claude primeiro'); return false; }
     const p = parseImport(t), pre = applyImport(normalize(clone(S)), p);
-    if (!p.cards.length) { toast(p.problems.length ? p.problems[0] : 'Não achei nenhum flashcard nesse texto. Veja o formato.'); return false; }
+    if (!p.cards.length && !p.questions.length) { toast(p.problems.length ? p.problems[0] : 'Não achei nenhum flashcard nem questão nesse texto. Veja o formato.'); return false; }
     openDialog(`<h3>Conferir importação</h3>
       <ul>
-        <li>${pl(pre.cards, 'flashcard novo', 'flashcards novos')}</li>
+        ${p.cards.length ? `<li>${pl(pre.cards, 'flashcard novo', 'flashcards novos')}</li>` : ''}
+        ${p.questions.length ? `<li>${pl(pre.qs, 'questão nova', 'questões novas')}</li>` : ''}
         ${pre.dup ? `<li>${pl(pre.dup, 'já existia e fica de fora', 'já existiam e ficam de fora')}</li>` : ''}
         ${pre.newSubjects.length ? `<li>Matéria${pre.newSubjects.length > 1 ? 's' : ''} nova${pre.newSubjects.length > 1 ? 's' : ''} que vou criar: ${esc(pre.newSubjects.join(', '))}</li>` : ''}
         ${p.problems.length ? `<li style="color:var(--warn)">${pl(p.problems.length, 'item com problema não entra', 'itens com problema não entram')}: ${esc(p.problems.slice(0, 3).join('; '))}${p.problems.length > 3 ? '…' : ''}</li>` : ''}
       </ul>
-      <div class="dlgacts"><button type="button" class="btn" data-act="importback">Voltar</button><button class="btn pri" autofocus ${pre.cards ? '' : 'disabled'}>Importar</button></div>`,
-    () => { commit(`${pl(pre.cards, 'flashcard importado', 'flashcards importados')} do Claude`, st => { applyImport(st, p); }); });
+      <div class="dlgacts"><button type="button" class="btn" data-act="importback">Voltar</button><button class="btn pri" autofocus ${pre.cards || pre.qs ? '' : 'disabled'}>Importar</button></div>`,
+    () => { commit(`Importado do Claude: ${[pre.cards && pl(pre.cards, 'flashcard', 'flashcards'), pre.qs && pl(pre.qs, 'questão', 'questões')].filter(Boolean).join(' e ')}`, st => { applyImport(st, p); }); });
     importDraft = t;
     return false;
   });
@@ -1485,7 +1566,7 @@ function viewAnotacoes() {
   const list = notesSorted().filter(n => !fSubj || n.subjectId === fSubj);
   const pend = S.notes.filter(n => noteUnsent(n) && (!fSubj || n.subjectId === fSubj)).length;
   return storageBanner() + `
-  <div class="row between" style="margin-bottom:12px"><div><h2>Anotações</h2><p class="muted" style="margin:0">Escreva enquanto assiste à aula. Depois mande para o Claude transformar em flashcards.</p></div>
+  <div class="row between" style="margin-bottom:12px"><div><h2>Anotações</h2><p class="muted" style="margin:0">Escreva enquanto assiste à aula. Depois mande para o Claude transformar em flashcards e questões.</p></div>
     <button class="btn pri" data-act="newnote">+ Nova anotação</button></div>
   ${subTabs('anotacoes')}
   <div class="toolbar">${subjFilterSel()}<span class="grow"></span>
@@ -1536,6 +1617,170 @@ function viewFlashcards() {
     : order.map(sid => { const cs = groups[sid].slice(0, Math.max(0, MAX - shown)); shown += cs.length; return cs.length ? `<section class="card" style="border-top:6px solid ${subjColor(sid)};margin-bottom:16px">
       <h3>${esc(subjName(sid))} <span class="muted small">${pl(groups[sid].length, 'card', 'cards')}</span></h3>${cs.map(cardRow).join('')}</section>` : ''; }).join('') +
       (list.length > MAX ? `<p class="muted small">Mostrando ${MAX} de ${list.length}. Escolha uma matéria para ver os outros.</p>` : '')}`;
+}
+
+/* ===================== banco de questões (fase 3) ===================== */
+// questions: {id, subjectId, topicId, topicName, type:'me'|'ce', text, options:[...], answer: índice (me) ou 'C'|'E' (ce), explanation, source, createdAt}
+// attempts:  {id, questionId, subjectId, subjectName, topicId, topicName, date, at, chosen, correct, total:1, right:0|1}
+const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+const qById = id => S.questions.find(q => q.id === id);
+const qKey = (sid, text) => sid + '|' + normName(text);
+const qTopicName = q => (q.topicId && topic(q.topicId) ? topic(q.topicId).title : q.topicName || '');
+const ansLabel = q => q.type === 'ce' ? (q.answer === 'C' ? 'Certo' : 'Errado') : LETTERS[q.answer];
+const attemptsOf = id => S.attempts.filter(a => a.questionId === id).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+const lastAttempt = id => { const a = attemptsOf(id); return a[a.length - 1] || null; };
+function parseAnswer(raw, nOpts) { // devolve o gabarito normalizado ou null
+  const g = normName(raw).replace(/^(letra|alternativa|item)\s+/, '').replace(/[^a-z]/g, ' ').trim();
+  if (!nOpts) { if (/^(c|certo|certa|verdadeiro|verdadeira|v)\b/.test(g)) return 'C'; if (/^(e|errado|errada|falso|falsa|f)\b/.test(g)) return 'E'; return null; }
+  const m = g.match(/^([a-e])\b/); if (!m) return null;
+  const i = 'abcde'.indexOf(m[1]); return i < nOpts ? i : null;
+}
+function newQuestion(st, sid, topicName, q) {
+  const tp = topicName ? st.topics.find(t => t.subjectId === sid && normName(t.title) === normName(topicName)) : null;
+  return { id: uid('q'), subjectId: sid, topicId: tp ? tp.id : null, topicName: tp ? tp.title : String(topicName || '').slice(0, 200),
+    type: q.type, text: String(q.text).slice(0, 8000), options: q.type === 'me' ? q.options.map(o => String(o).slice(0, 2000)) : [], answer: q.answer,
+    explanation: String(q.explanation || '').slice(0, 8000), source: String(q.source || '').slice(0, 120), createdAt: nowISO() };
+}
+function finishQuestion(cur, out) {
+  const tx = s => String(s || '').replace(/\s+$/, '').replace(/^\s*\n/, '').trim();
+  cur.text = tx(cur.text); cur.explanation = tx(cur.explanation); cur.options = cur.options.map(tx).filter(Boolean);
+  const what = `“${clip(cur.text, 60)}”`;
+  if (!cur.subject) return out.problems.push(`Sem “#materia:” antes da questão ${what}`);
+  if (!cur.text) return out.problems.push('Questão sem enunciado');
+  if (cur.options.length === 1) return out.problems.push(`Questão com uma alternativa só ${what}`);
+  cur.type = cur.options.length ? 'me' : 'ce';
+  const a = parseAnswer(cur.answerRaw, cur.options.length);
+  if (a === null) return out.problems.push(`Gabarito ${cur.answerRaw ? '“' + clip(cur.answerRaw, 20) + '” não serve' : 'faltando'} na questão ${what}`);
+  cur.answer = a;
+  out.questions.push(cur);
+}
+function dlgQuestion(q) {
+  const isNew = !q;
+  if (isNew && !S.subjects.length && !S.cycleItems.length) { toast('Cadastre uma matéria primeiro'); return; }
+  const sid = q ? q.subjectId : (subj(fSubj) ? fSubj : (subjects()[0] || {}).id || '');
+  const names = [...new Set([...S.topics.map(t => t.title), ...S.questions.map(x => x.topicName).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const ans = q ? ansLabel(q) : '';
+  openDialog(`<h3>${isNew ? 'Nova questão' : 'Editar questão'}</h3>
+    <div class="field"><label for="q-s">Matéria</label><select id="q-s" name="subjectId">${subjChoice(sid)}</select></div>
+    <div class="field"><label for="q-a">Assunto (opcional)</label><input type="text" id="q-a" name="topicName" list="q-names" maxlength="200" value="${esc(q ? qTopicName(q) : '')}" placeholder="Ex.: Atos administrativos">
+      <datalist id="q-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+    <div class="field"><label for="q-t">Enunciado</label><textarea id="q-t" name="text" required style="min-height:110px" autofocus>${esc(q ? q.text : '')}</textarea></div>
+    <div class="field"><label for="q-o">Alternativas, uma por linha (deixe vazio para certo ou errado)</label><textarea id="q-o" name="options" style="min-height:110px" placeholder="A) …&#10;B) …&#10;C) …">${esc(q && q.type === 'me' ? q.options.map((o, i) => LETTERS[i] + ') ' + o).join('\n') : '')}</textarea></div>
+    <div class="field"><label for="q-g">Gabarito</label><select id="q-g" name="answer">${['', ...LETTERS, 'Certo', 'Errado'].map(v => `<option value="${v}" ${v === ans ? 'selected' : ''}>${v || '— escolha —'}</option>`).join('')}</select></div>
+    <div class="field"><label for="q-c">Comentário (opcional)</label><textarea id="q-c" name="explanation" style="min-height:80px">${esc(q ? q.explanation : '')}</textarea></div>
+    <div class="field"><label for="q-f">Fonte (opcional)</label><input type="text" id="q-f" name="source" maxlength="120" value="${esc(q ? q.source : '')}" placeholder="Ex.: Cebraspe 2022 · INSS"></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar questão' : 'Salvar'}</button></div>`,
+  d => {
+    const text = String(d.text || '').trim();
+    const options = String(d.options || '').split(/\r?\n/).map(l => l.replace(/^\s*\(?[A-Ea-e][).\-]\s+/, '').trim()).filter(Boolean);
+    if (!text) { toast('Escreva o enunciado'); return false; }
+    if (options.length === 1 || options.length > 5) { toast('Use de 2 a 5 alternativas, ou nenhuma para certo ou errado'); return false; }
+    const answer = parseAnswer(d.answer, options.length);
+    if (answer === null) { toast(options.length ? 'Escolha a letra do gabarito entre as alternativas' : 'Questão de certo ou errado: o gabarito é Certo ou Errado'); return false; }
+    commit(isNew ? 'Questão criada' : 'Questão atualizada', st => {
+      const sid2 = pickSubject(st, d.subjectId);
+      const rec = newQuestion(st, sid2, String(d.topicName || '').trim(), { type: options.length ? 'me' : 'ce', text, options, answer, explanation: String(d.explanation || '').trim(), source: String(d.source || '').trim() });
+      if (isNew) st.questions.push(rec);
+      else { const x = st.questions.find(y => y.id === q.id); const { id, createdAt, ...rest } = rec; Object.assign(x, rest); }
+    });
+  });
+}
+
+// ---- lista e filtros ----
+let qTopic = '', qStatus = 'todas', qShuffle = false;
+const Q_STATUS = { todas: 'Todas', nao: 'Não resolvidas', erradas: 'Errei na última vez', certas: 'Acertei na última vez' };
+function qFiltered() {
+  return S.questions.filter(q => {
+    if (fSubj && q.subjectId !== fSubj) return false;
+    if (qTopic && normName(qTopicName(q)) !== qTopic) return false;
+    if (qStatus === 'todas') return true;
+    const la = lastAttempt(q.id);
+    return qStatus === 'nao' ? !la : qStatus === 'erradas' ? la && !la.correct : la && la.correct;
+  }).sort((a, b) => subjName(a.subjectId).localeCompare(subjName(b.subjectId), 'pt-BR') || qTopicName(a).localeCompare(qTopicName(b), 'pt-BR') || String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+function viewQuestoes() {
+  const list = qFiltered();
+  const topicsHere = [...new Map(S.questions.filter(q => !fSubj || q.subjectId === fSubj).map(q => [normName(qTopicName(q)), qTopicName(q)])).entries()].filter(([k]) => k).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  if (qTopic && !topicsHere.some(([k]) => k === qTopic)) qTopic = '';
+  const done = list.filter(q => lastAttempt(q.id)).length, right = list.filter(q => { const a = lastAttempt(q.id); return a && a.correct; }).length;
+  const MAX = 150;
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:12px"><div><h2>Questões</h2><p class="muted" style="margin:0">Resolva as questões que o Claude fez das suas anotações, ou as que você cadastrar.</p></div>
+    <button class="btn pri" data-act="quizstart" ${list.length ? '' : 'disabled'}>Resolver ${list.length ? pl(list.length, 'questão', 'questões') : ''}</button></div>
+  <div class="toolbar">${subjFilterSel()}
+    <div class="field"><label for="qtopic">Assunto</label><select id="qtopic"><option value="">Todos os assuntos</option>${topicsHere.map(([k, v]) => `<option value="${esc(k)}" ${k === qTopic ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+    <div class="field"><label for="qstatus">Situação</label><select id="qstatus">${Object.entries(Q_STATUS).map(([k, v]) => `<option value="${k}" ${k === qStatus ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <label class="inline" style="margin-bottom:10px"><input type="checkbox" id="qshuffle" ${qShuffle ? 'checked' : ''}> Ordem aleatória</label>
+    <span class="grow"></span><button class="btn" data-act="newq">+ Nova questão</button><button class="btn" data-act="importclaude">Importar do Claude</button></div>
+  ${!S.questions.length ? `<div class="card empty"><h2>Nenhuma questão ainda</h2><p class="muted">Em Anotações, use “Mandar para o Claude” e escolha questões. Depois cole a resposta em “Importar do Claude”. Também dá para cadastrar uma questão à mão.</p></div>`
+    : !list.length ? '<div class="card empty"><h2>Nenhuma questão neste filtro</h2></div>'
+    : `<section class="card"><p class="muted small" style="margin-top:0">${pl(list.length, 'questão', 'questões')} neste filtro · ${done} já ${done === 1 ? 'resolvida' : 'resolvidas'}${done ? ` · ${pct(right, done)}% de acerto na última tentativa` : ''}</p>
+      ${list.slice(0, MAX).map(qRow).join('')}${list.length > MAX ? `<p class="muted small">Mostrando ${MAX} de ${list.length}. Use os filtros para ver as outras.</p>` : ''}</section>`}`;
+}
+function qRow(q) {
+  const at = attemptsOf(q.id), la = at[at.length - 1], tn = qTopicName(q);
+  return `<div class="qrow" style="--c:${subjColor(q.subjectId)}"><div class="info">
+    <div class="row" style="gap:6px;margin-bottom:4px"><span class="chip"><span class="dot" style="background:var(--c)"></span>${esc(subjName(q.subjectId))}</span>${tn ? `<span class="chip">${esc(clip(tn, 40))}</span>` : ''}<span class="chip">${q.type === 'ce' ? 'Certo ou errado' : 'Múltipla escolha'}</span>
+      ${la ? `<span class="chip ${la.correct ? 'ok' : 'warn'}">${la.correct ? '✓ acertou' : '✗ errou'}${at.length > 1 ? ` · ${at.length} vezes` : ''}</span>` : ''}</div>
+    <div>${esc(clip(q.text, 220))}</div></div>
+    <div class="acts"><button class="btn sm" data-act="quizone" data-id="${q.id}">Resolver</button><button class="ic" data-act="editq" data-id="${q.id}" aria-label="Editar questão">✎</button><button class="ic" data-act="delq" data-id="${q.id}" aria-label="Excluir questão">✕</button></div></div>`;
+}
+
+// ---- modo de resolver ----
+let Quiz = null; // { ids, i, answers: {id: {chosen, correct}} }
+function quizStart(ids) {
+  ids = ids.filter(qById);
+  if (!ids.length) return toast('Nenhuma questão para resolver');
+  if (qShuffle && ids.length > 1) for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  Quiz = { ids, i: 0, answers: {} };
+  if (location.hash === '#resolver') render(); else location.hash = 'resolver';
+}
+function quizAnswer(chosen) {
+  const q = Quiz && qById(Quiz.ids[Quiz.i]); if (!q || Quiz.answers[q.id]) return;
+  if (chosen === undefined || chosen === null || chosen === '') return toast('Escolha uma resposta');
+  const c = q.type === 'ce' ? (chosen === 'C' ? 'C' : 'E') : +chosen;
+  const correct = c === q.answer;
+  Quiz.answers[q.id] = { chosen: c, correct };
+  const t = nowISO(), msg = 'Questões resolvidas';
+  S.attempts.push({ id: uid('a'), questionId: q.id, subjectId: q.subjectId, subjectName: subjName(q.subjectId), topicId: q.topicId || null, topicName: qTopicName(q),
+    date: today(), at: t, chosen: c, correct, total: 1, right: correct ? 1 : 0 });
+  Store.save(S); touch(Sync.meta.msgs[Sync.meta.msgs.length - 1] === msg ? null : msg);
+  render();
+}
+function quizNext() { if (!Quiz) return; Quiz.i++; render(); }
+function viewResolver() {
+  if (!Quiz) return `<div class="card empty"><h2>Nenhuma questão em andamento</h2><p><a href="#questoes">Escolher questões para resolver</a></p></div>`;
+  const n = Quiz.ids.length, ans = Object.values(Quiz.answers), right = ans.filter(a => a.correct).length;
+  const head = `<div class="row between" style="margin-bottom:10px"><a href="#questoes">‹ Questões</a>
+    <span class="row"><span class="chip ok">✓ ${right}</span><span class="chip warn">✗ ${ans.length - right}</span></span></div>`;
+  if (Quiz.i >= n) {
+    const wrong = Quiz.ids.filter(id => Quiz.answers[id] && !Quiz.answers[id].correct), skipped = Quiz.ids.filter(id => !Quiz.answers[id]).length;
+    return head + `<section class="card empty"><h2>${right} de ${ans.length} certas${ans.length ? ` · ${pct(right, ans.length)}%` : ''}</h2>
+      <p class="muted">${pl(n, 'questão', 'questões')} nesta rodada${skipped ? `, ${skipped} ${skipped === 1 ? 'pulada' : 'puladas'}` : ''}.</p>
+      <div class="row" style="justify-content:center;margin-top:14px">${wrong.length ? `<button class="btn pri" data-act="quizwrong">Refazer as ${pl(wrong.length, 'errada', 'erradas')}</button>` : ''}
+      <a class="btn" href="#questoes" style="text-decoration:none;display:inline-flex;align-items:center">Voltar às questões</a></div></section>`;
+  }
+  const q = qById(Quiz.ids[Quiz.i]);
+  if (!q) { Quiz.i++; return viewResolver(); }
+  const a = Quiz.answers[q.id], tn = qTopicName(q);
+  const opts = q.type === 'ce' ? [['C', 'Certo'], ['E', 'Errado']] : q.options.map((o, i) => [i, o]);
+  const optHTML = opts.map(([v, label], i) => {
+    const cls = !a ? '' : v === q.answer ? 'right' : v === a.chosen ? 'wrong' : '';
+    return `<label class="opt ${cls}"><input type="radio" name="ans" value="${v}" ${a ? 'disabled' : ''} ${a && v === a.chosen ? 'checked' : ''}>
+      <span class="lt" aria-hidden="true">${q.type === 'ce' ? (v === 'C' ? 'C' : 'E') : LETTERS[i]}</span><span>${esc(label)}</span></label>`;
+  }).join('');
+  return head + `
+  <div class="muted small" style="margin-bottom:6px">Questão ${Quiz.i + 1} de ${n}</div>${bar(pct(Quiz.i, n), 'var(--acc)')}<div class="sp"></div>
+  <section class="card" style="border-top:6px solid ${subjColor(q.subjectId)}">
+    <div class="row" style="gap:6px"><span class="chip">${esc(subjName(q.subjectId))}</span>${tn ? `<span class="chip">${esc(tn)}</span>` : ''}${q.source ? `<span class="chip">${esc(q.source)}</span>` : ''}</div>
+    <div class="qtext">${esc(q.text)}</div>
+    <form id="quizForm" autocomplete="off">${q.type === 'ce' ? '<p class="muted small" style="margin-top:-4px">Julgue o item.</p>' : ''}<div role="radiogroup" aria-label="Respostas">${optHTML}</div>
+      ${a ? `<div class="fb ${a.correct ? 'ok' : 'no'}" role="status"><b>${a.correct ? 'Você acertou!' : `Você errou. Gabarito: ${ansLabel(q)}`}</b>${q.explanation ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(q.explanation)}</div>` : ''}</div>` : ''}
+      <div class="row" style="justify-content:flex-end;margin-top:8px">
+        ${a ? `<button class="btn sm" type="button" data-act="editq" data-id="${q.id}">Editar questão</button><button class="btn pri" type="button" data-act="quiznext" id="quizNextBtn">${Quiz.i + 1 < n ? 'Próxima' : 'Ver resultado'}</button>`
+          : `<button class="btn" type="button" data-act="quiznext">Pular</button><button class="btn pri">Responder</button>`}</div></form>
+    <p class="muted small" style="margin:10px 0 0">Atalhos: ${q.type === 'ce' ? 'C ou E' : 'A a ' + LETTERS[q.options.length - 1]} para escolher, Enter para responder e seguir.</p>
+  </section>`;
 }
 
 /* ===================== telas ===================== */
@@ -1672,7 +1917,7 @@ function viewMateria(id) {
 }
 
 function viewAjustes() {
-  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma, ${S.checkins.length} check-ins, ${S.cycleItems.length} matérias no ciclo (${S.settings.cycleCount} ciclos), ${S.notes.length} anotações e ${S.cards.length} flashcards`;
+  const counts = `${S.subjects.length} matérias, ${S.topics.length} tópicos, ${S.slots.length} blocos no cronograma, ${S.checkins.length} check-ins, ${S.cycleItems.length} matérias no ciclo (${S.settings.cycleCount} ciclos), ${S.notes.length} anotações, ${S.cards.length} flashcards, ${S.questions.length} questões e ${S.attempts.length} respostas`;
   const modeTxt = { indexeddb: 'Salvo neste navegador (IndexedDB).', localstorage: 'Salvo neste navegador (armazenamento local).', 'memória': 'Não está salvando nesta visualização. Baixe o arquivo para uso offline.' }[Store.mode];
   return storageBanner() + `
   <div class="grid g2">
@@ -1699,11 +1944,11 @@ function viewAjustes() {
     </section>
     <section class="card">
       <h2>Começar de novo</h2>
-      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma, check-ins, o ciclo, as anotações e os flashcards em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma, check-ins, o ciclo, as anotações e os flashcards deste navegador. Faça um backup antes.'}</p>
+      <p class="muted">${Sync.on ? 'Apaga matérias, tópicos, cronograma, check-ins, o ciclo, as anotações, os flashcards e as questões em todos os computadores conectados. A versão anterior fica no histórico do GitHub.' : 'Apaga matérias, tópicos, cronograma, check-ins, o ciclo, as anotações, os flashcards e as questões deste navegador. Faça um backup antes.'}</p>
       <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
     </section>
   </div>
-  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, anotações, flashcards para o Anki, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, anotações, flashcards para o Anki, banco de questões, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
 }
 
 function syncCard() {
@@ -1741,8 +1986,8 @@ function syncCard() {
 
 /* ===================== roteamento ===================== */
 const VIEWS = { ciclo: () => viewCiclo(), hoje: () => viewHoje(), cronograma: () => viewCronograma(), materias: () => viewMaterias(),
-  anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), ajustes: () => viewAjustes() };
-const NAV_OF = { flashcards: 'anotacoes' }; // telas que acendem outra aba do menu
+  anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), questoes: () => viewQuestoes(), resolver: () => viewResolver(), ajustes: () => viewAjustes() };
+const NAV_OF = { flashcards: 'anotacoes', resolver: 'questoes' }; // telas que acendem outra aba do menu
 function currentView() {
   const h = location.hash.slice(1);
   if (h.startsWith('materia-')) return ['materias', h.slice(8), 'materia'];
@@ -1839,11 +2084,11 @@ document.addEventListener('click', e => {
     case 'demo': loadDemo(); break;
     case 'opensubj': location.hash = 'materia-' + id; break;
     case 'editsubj': dlgSubject(subj(id)); break;
-    case 'delsubj': { const s = subj(id), p = progress(id), nn = S.notes.filter(n => n.subjectId === id).length, nc = S.cards.filter(c => c.subjectId === id).length;
-      const extra = [nn && pl(nn, 'anotação', 'anotações'), nc && pl(nc, 'flashcard', 'flashcards')].filter(Boolean);
-      confirmBox('Excluir matéria?', `“${s.name}” e seus ${p.total} tópicos saem do app, junto com os blocos dela no cronograma${extra.length ? ', ' + extra.join(' e ') : ''}. Os check-ins antigos ficam no histórico.`, 'Excluir matéria', () => {
+    case 'delsubj': { const s = subj(id), p = progress(id), nn = S.notes.filter(n => n.subjectId === id).length, nc = S.cards.filter(c => c.subjectId === id).length, nq = S.questions.filter(q => q.subjectId === id).length;
+      const extra = [nn && pl(nn, 'anotação', 'anotações'), nc && pl(nc, 'flashcard', 'flashcards'), nq && pl(nq, 'questão', 'questões')].filter(Boolean);
+      confirmBox('Excluir matéria?', `“${s.name}” e seus ${p.total} tópicos saem do app, junto com os blocos dela no cronograma${extra.length ? ', ' + extra.join(' e ') : ''}. Os check-ins antigos e as respostas de questões ficam no histórico.`, 'Excluir matéria', () => {
         commit(`Matéria “${s.name}” excluída`, st => { st.subjects = st.subjects.filter(x => x.id !== id); st.topics = st.topics.filter(t => t.subjectId !== id); st.slots = st.slots.filter(b => b.subjectId !== id);
-          st.notes = st.notes.filter(n => n.subjectId !== id); st.cards = st.cards.filter(c => c.subjectId !== id); });
+          st.notes = st.notes.filter(n => n.subjectId !== id); st.cards = st.cards.filter(c => c.subjectId !== id); st.questions = st.questions.filter(q => q.subjectId !== id); });
         location.hash = 'materias';
       }); break; }
     case 'bulktopics': dlgTopics(id); break;
@@ -1859,7 +2104,8 @@ document.addEventListener('click', e => {
     case 'edittopic': dlgTopicEdit(topic(id)); break;
     case 'deltopic': { const t = topic(id);
       commit(`Tópico “${t.title}” excluído`, st => { st.topics = st.topics.filter(x => x.id !== id); st.slots.forEach(b => { if (b.topicId === id) b.topicId = null; });
-        st.notes.forEach(n => { if (n.topicId === id) n.topicId = null; }); st.cards.forEach(c => { if (c.topicId === id) { c.topicId = null; c.topicName = c.topicName || t.title; } }); }); break; }
+        st.notes.forEach(n => { if (n.topicId === id) n.topicId = null; }); st.cards.forEach(c => { if (c.topicId === id) { c.topicId = null; c.topicName = c.topicName || t.title; } });
+        st.questions.forEach(q => { if (q.topicId === id) { q.topicId = null; q.topicName = q.topicName || t.title; } }); }); break; }
     case 'addslot': dlgSlot(null, +el.dataset.wd); break;
     case 'editslot': dlgSlot(S.slots.find(s => s.id === id)); break;
     case 'delslot': { const b = S.slots.find(s => s.id === id);
@@ -1916,7 +2162,16 @@ document.addEventListener('click', e => {
     case 'editcard': dlgCard(S.cards.find(c => c.id === id)); break;
     case 'delcard': commit('Flashcard excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); break;
     case 'anki': dlgAnki(); break;
-    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins, o ciclo de estudo, as anotações e os flashcards serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
+    case 'newq': dlgQuestion(); break;
+    case 'editq': dlgQuestion(qById(id)); break;
+    case 'delq': { const q = qById(id); if (!q) break; const na = attemptsOf(id).length;
+      confirmBox('Excluir questão?', `“${clip(q.text, 80)}” sai do banco.${na ? ` As ${na} resposta(s) que você deu continuam contando nas estatísticas.` : ''}`, 'Excluir questão', () => {
+        commit('Questão excluída', st => { st.questions = st.questions.filter(x => x.id !== id); }); }); break; }
+    case 'quizstart': quizStart(qFiltered().map(q => q.id)); break;
+    case 'quizone': { const keep = qShuffle; qShuffle = false; quizStart([id]); qShuffle = keep; break; }
+    case 'quiznext': quizNext(); break;
+    case 'quizwrong': if (Quiz) { const keep = qShuffle; quizStart(Quiz.ids.filter(x => Quiz.answers[x] && !Quiz.answers[x].correct)); qShuffle = keep; } break;
+    case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins, o ciclo de estudo, as anotações, os flashcards, as questões e as respostas serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
       commit('Todos os dados foram apagados', st => { const nd = empty(); Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
     }); break;
   }
@@ -1933,6 +2188,9 @@ document.addEventListener('change', e => {
     commit(on ? 'Tópico marcado como estudado' : 'Tópico desmarcado', st => setStudied(st.topics.find(x => x.id === id), on));
   }
   if (el.id === 'fsubj') { fSubj = el.value; render(); }
+  if (el.id === 'qtopic') { qTopic = el.value; render(); }
+  if (el.id === 'qstatus') { qStatus = el.value; render(); }
+  if (el.id === 'qshuffle') { qShuffle = el.checked; }
   if (el.id === 'imc-f' && el.files && el.files[0]) {
     const r = new FileReader();
     r.onload = () => { const t = $('#imc-t'); if (t) t.value = String(r.result); }; r.onerror = () => toast('Não consegui ler o arquivo');
@@ -1964,6 +2222,14 @@ document.addEventListener('submit', e => {
     NoteEd.dirty = true; flushNote();
     inp.value = ''; inp.focus(); ta.scrollTop = ta.scrollHeight;
   }
+  if (e.target.id === 'quizForm') {
+    e.preventDefault();
+    const q = Quiz && qById(Quiz.ids[Quiz.i]);
+    if (q && Quiz.answers[q.id]) return quizNext();
+    const ch = e.target.querySelector('input[name=ans]:checked');
+    quizAnswer(ch ? ch.value : null);
+    const nb = $('#quizNextBtn'); if (nb) nb.focus();
+  }
   if (e.target.id === 'quickTopic') {
     e.preventDefault();
     const inp = $('#qt'), v = inp.value.trim(), sid = e.target.dataset.id;
@@ -1993,6 +2259,23 @@ document.addEventListener('submit', e => {
 });
 dlg.addEventListener('close', () => { onSubmit = null; });
 $('#toastUndo').addEventListener('click', () => { $('#toast').classList.remove('show'); undo(); });
+document.addEventListener('keydown', e => { // atalhos do modo de resolver
+  const ae = document.activeElement;
+  if (currentView()[0] !== 'resolver' || !Quiz || dlg.open || e.ctrlKey || e.metaKey || e.altKey || (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ae.type !== 'radio')) return;
+  const q = qById(Quiz.ids[Quiz.i]); if (!q) return;
+  const k = e.key.toLowerCase(), a = Quiz.answers[q.id];
+  if (e.key === 'Enter') {
+    if (ae.tagName === 'BUTTON' || ae.tagName === 'A') return; // o próprio botão cuida
+    e.preventDefault();
+    if (a) quizNext(); else { const ch = document.querySelector('#quizForm input[name=ans]:checked'); quizAnswer(ch ? ch.value : null); const nb = $('#quizNextBtn'); if (nb) nb.focus(); }
+    return;
+  }
+  if (a) return;
+  const i = 'abcde'.indexOf(k);
+  const v = q.type === 'ce' ? ({ c: 'C', e: 'E' })[k] : (i >= 0 && i < q.options.length ? String(i) : undefined);
+  if (v === undefined) return;
+  const r = document.querySelector(`#quizForm input[name=ans][value="${v}"]`); if (r) { r.checked = true; r.focus(); e.preventDefault(); }
+});
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !dlg.open) { e.preventDefault(); undo(); }
 });
