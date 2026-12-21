@@ -183,6 +183,31 @@ label.opt.right .lt{background:var(--ok);border-color:var(--ok);color:#fff}
 label.opt.wrong{border-color:var(--danger);background:light-dark(#fdecea,#3a1715)}
 label.opt.wrong .lt{background:var(--danger);border-color:var(--danger);color:#fff}
 label.opt:has(input:disabled){cursor:default}
+/* estatísticas */
+.srow{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(52px,.5fr)) minmax(130px,1.4fr);gap:6px 14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.srow.head{font-size:13px;color:var(--soft);font-weight:600;padding-top:0}
+.srow .nm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.acc{display:flex;align-items:center;gap:10px}.acc .bar{flex:1}
+details.sd>summary{list-style:none;display:block}
+details.sd>summary::-webkit-details-marker{display:none}
+details.sd>summary .nm::before{content:'▸';color:var(--soft);font-size:13px}
+details.sd[open]>summary .nm::before{content:'▾'}
+details.sd>summary:hover{background:var(--chip)}
+details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8fafc,#102034)}
+.chart{display:flex;align-items:flex-end;gap:2px;height:170px;border-bottom:1px solid var(--soft);padding-top:8px}
+.chart .col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;border-radius:4px}
+.chart .col:hover,.chart .col:focus{background:var(--chip)}
+.chart .stk{display:flex;flex-direction:column;gap:2px;min-height:0}
+.chart .stk i{display:block;min-height:2px}
+.chart .stk i:first-child{border-radius:4px 4px 0 0}
+.chart i.ok,.legend .sw.ok{background:var(--ok)}
+.chart i.no,.legend .sw.no{background:repeating-linear-gradient(135deg,var(--danger) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--danger)}
+.legend{display:flex;gap:16px;margin-bottom:6px;color:var(--soft)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend .sw{display:inline-block;width:14px;height:14px;border-radius:3px}
+.lbl{display:flex;gap:2px;font-size:11px;color:var(--soft);margin-top:3px}.lbl span{flex:1;text-align:center;min-width:0}
+@media(max-width:720px){.srow{grid-template-columns:minmax(0,1fr) repeat(3,44px)}.srow .acc{grid-column:1/-1}.srow.head>div:last-child{display:none}}
 .fb{border-radius:12px;padding:12px 14px;margin:6px 0 10px}
 .fb.ok{background:light-dark(#e9f7f0,#123326);color:light-dark(#0f5c3c,#bdf0d6)}
 .fb.no{background:light-dark(#fdecea,#3a1715);color:light-dark(#8a1f1a,#ffc9c4)}
@@ -203,6 +228,7 @@ label.opt:has(input:disabled){cursor:default}
       <a href="#materias" data-v="materias">Matérias</a>
       <a href="#anotacoes" data-v="anotacoes">Anotações</a>
       <a href="#questoes" data-v="questoes">Questões</a>
+      <a href="#estatisticas" data-v="estatisticas">Estatísticas</a>
       <a href="#ajustes" data-v="ajustes">Backup e ajustes</a>
     </nav>
   </div>
@@ -241,7 +267,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -261,6 +287,7 @@ const empty = () => ({
   cards: [],      // flashcards: {id, subjectId, topicId, topicName, noteId, front, back, createdAt, exportedAt}
   questions: [], // banco de questões (fase 3): {id, subjectId, topicId, topicName, type 'me'|'ce', text, options, answer, explanation, source, createdAt}
   attempts: []    // respostas: {id, questionId, subjectId, subjectName, topicId, topicName, date, at, chosen, correct, total, right}
+                  // e lançamentos de questões feitas fora do app (fase 4): questionId null, total e right livres, source
 });
 // Ciclo atual do Mateus (dados iniciais da migração). Os ids são fixos para que dois
 // computadores que migrem ao mesmo tempo gerem exatamente os mesmos registros.
@@ -620,7 +647,7 @@ async function runSync() {
 }
 
 /* ---- conflitos ---- */
-const FIELD = { options: 'alternativas', answer: 'gabarito', explanation: 'comentário', source: 'fonte', type: 'tipo', text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
+const FIELD = { right: 'acertos', options: 'alternativas', answer: 'gabarito', explanation: 'comentário', source: 'fonte', type: 'tipo', text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'minutos de questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
 function conflictLabel(c, st) {
   if (c.col === 'settings') return (c.field === 'cycleCount' ? 'Ciclo de estudo · ' : 'Ajustes · ') + (FIELD[c.field] || c.field);
   const x = st[c.col].find(y => y.id === c.id) || {};
@@ -1783,6 +1810,121 @@ function viewResolver() {
   </section>`;
 }
 
+/* ===================== estatísticas (fase 4) ===================== */
+// Contam as respostas do modo de resolver e os lançamentos de questões feitas fora do app
+// (TEC, livros, provas antigas): {id, questionId:null, subjectId, subjectName, topicId, topicName, date, at, total, right, source}.
+let stPeriod = '30';
+const PERIODS = { 7: 'Últimos 7 dias', 30: 'Últimos 30 dias', 90: 'Últimos 90 dias', tudo: 'Desde o começo' };
+const aTot = a => Math.max(0, Math.round(+a.total || 0));
+const aRight = a => Math.min(aTot(a), Math.max(0, Math.round(+a.right || 0)));
+const agg = list => list.reduce((o, a) => { o.t += aTot(a); o.r += aRight(a); return o; }, { t: 0, r: 0 });
+const accColor = p => p >= 70 ? 'var(--ok)' : p >= 50 ? 'var(--warn)' : 'var(--danger)';
+const accWord = p => p >= 70 ? 'bom' : p >= 50 ? 'atenção' : 'fraco';
+const aSubjKey = a => subj(a.subjectId) ? a.subjectId : 'n:' + normName(a.subjectName);
+const aSubjName = a => subj(a.subjectId) ? subj(a.subjectId).name : a.subjectName || 'Sem matéria';
+const aTopicName = a => (a.topicId && topic(a.topicId) ? topic(a.topicId).title : a.topicName) || '';
+function periodAttempts(period = stPeriod, sid = fSubj) {
+  const from = period === 'tudo' ? '' : addDays(today(), -(+period - 1));
+  return S.attempts.filter(a => (!from || String(a.date) >= from) && (!sid || aSubjKey(a) === sid) && aTot(a) > 0);
+}
+function groupBy(list, keyFn, nameFn) {
+  const m = new Map();
+  for (const a of list) { const k = keyFn(a); if (!m.has(k)) m.set(k, { key: k, name: nameFn(a), items: [] }); m.get(k).items.push(a); }
+  return [...m.values()].map(g => ({ ...g, ...agg(g.items) })).sort((a, b) => b.t - a.t || a.name.localeCompare(b.name, 'pt-BR'));
+}
+function accCell(r, t) {
+  const p = pct(r, t);
+  return `<div class="acc"><div class="bar" aria-hidden="true"><i style="width:${p}%;background:${accColor(p)}"></i></div><b class="num" style="min-width:46px">${p}%</b></div>`;
+}
+const sRow = (name, g, extra = '') => `<div class="srow"><div class="nm">${name}</div><div class="num">${g.t}</div><div class="num">${g.r}</div><div class="num">${g.t - g.r}</div>${accCell(g.r, g.t)}${extra}</div>`;
+function dlgLaunch() {
+  if (!S.subjects.length && !S.cycleItems.length) { toast('Cadastre uma matéria primeiro'); return; }
+  const sid = subj(fSubj) ? fSubj : (subjects()[0] || {}).id || '';
+  const names = [...new Set([...S.topics.map(t => t.title), ...S.questions.map(x => x.topicName), ...S.attempts.map(x => x.topicName)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  openDialog(`<h3>Lançar questões feitas fora do app</h3>
+    <p class="muted small">Para contar nas estatísticas as questões que você resolveu no TEC, em livros ou em provas antigas.</p>
+    <div class="grid g2" style="gap:0 14px">
+      <div class="field"><label for="l-d">Data</label><input type="date" id="l-d" name="date" value="${today()}" max="${today()}"></div>
+      <div class="field"><label for="l-s">Matéria</label><select id="l-s" name="subjectId">${subjChoice(sid)}</select></div>
+      <div class="field"><label for="l-t">Questões feitas</label><input type="number" id="l-t" name="total" min="1" max="2000" step="1" required autofocus></div>
+      <div class="field"><label for="l-r">Acertos</label><input type="number" id="l-r" name="right" min="0" max="2000" step="1" required></div></div>
+    <div class="field"><label for="l-a">Assunto (opcional)</label><input type="text" id="l-a" name="topicName" list="l-names" maxlength="200"><datalist id="l-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+    <div class="field"><label for="l-o">Onde (opcional)</label><input type="text" id="l-o" name="source" maxlength="60" placeholder="Ex.: TEC Concursos" value="${esc(S.settings.lastSource || '')}"></div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Lançar</button></div>`,
+  d => {
+    const total = Math.round(+d.total), right = Math.round(+d.right), date = d.date || today();
+    if (!(total > 0)) { toast('Coloque quantas questões você fez'); return false; }
+    if (!(right >= 0) || right > total) { toast('Os acertos vão de 0 até o número de questões feitas'); return false; }
+    if (date > today()) { toast('Escolha hoje ou um dia que já passou'); return false; }
+    commit(`${pl(total, 'questão lançada', 'questões lançadas')} (${right} certas)`, st => {
+      const sid2 = pickSubject(st, d.subjectId), tn = String(d.topicName || '').trim().slice(0, 200);
+      const tp = tn ? st.topics.find(t => t.subjectId === sid2 && normName(t.title) === normName(tn)) : null;
+      const s2 = st.subjects.find(s => s.id === sid2);
+      st.attempts.push({ id: uid('a'), questionId: null, subjectId: sid2, subjectName: s2 ? s2.name : '', topicId: tp ? tp.id : null, topicName: tp ? tp.title : tn,
+        date, at: nowISO(), total, right, source: String(d.source || '').trim().slice(0, 60) });
+      st.settings.lastSource = String(d.source || '').trim().slice(0, 60);
+    });
+  });
+}
+function dayChart(list, days) {
+  const from = addDays(today(), -(days - 1)), per = {};
+  for (const a of list) if (String(a.date) >= from) { const o = per[a.date] = per[a.date] || { t: 0, r: 0 }; o.t += aTot(a); o.r += aRight(a); }
+  const ds = Array.from({ length: days }, (_, i) => addDays(from, i));
+  const max = Math.max(1, ...ds.map(d => (per[d] || { t: 0 }).t));
+  const step = days > 14 ? 5 : 1;
+  return `<div class="legend small"><span><i class="sw ok"></i>Acertos</span><span><i class="sw no"></i>Erros</span></div>
+  <div class="chart" role="img" aria-label="Questões resolvidas por dia, de ${fmt(from)} a ${fmt(today())}">${ds.map(d => { const o = per[d] || { t: 0, r: 0 };
+    const tip = `${fmt(d)}: ${o.t ? `${o.t} ${o.t === 1 ? 'questão' : 'questões'}, ${o.r} ${o.r === 1 ? 'acerto' : 'acertos'} e ${o.t - o.r} ${o.t - o.r === 1 ? 'erro' : 'erros'} (${pct(o.r, o.t)}%)` : 'nenhuma questão'}`;
+    return `<div class="col" title="${tip}" tabindex="0" aria-label="${tip}"><div class="stk" style="height:${o.t / max * 100}%">${o.t - o.r ? `<i class="no" style="flex:${o.t - o.r}"></i>` : ''}${o.r ? `<i class="ok" style="flex:${o.r}"></i>` : ''}</div></div>`; }).join('')}</div>
+  <div class="lbl">${ds.map((d, i) => `<span>${i % step === 0 || i === days - 1 ? parse(d).getDate() : ''}</span>`).join('')}</div>
+  <p class="muted small" style="margin:6px 0 0">Passe o mouse ou toque numa coluna para ver o dia.</p>
+  <details class="small" style="margin-top:8px"><summary>Ver em tabela</summary><div class="srow head" style="grid-template-columns:1fr repeat(3,70px)"><div>Dia</div><div class="num">Feitas</div><div class="num">Acertos</div><div class="num">Erros</div></div>
+    ${ds.filter(d => per[d]).reverse().map(d => `<div class="srow" style="grid-template-columns:1fr repeat(3,70px)"><div>${fmt(d)}</div><div class="num">${per[d].t}</div><div class="num">${per[d].r}</div><div class="num">${per[d].t - per[d].r}</div></div>`).join('') || '<p class="muted">Nenhuma questão no período.</p>'}</details>`;
+}
+function viewEstatisticas() {
+  const list = periodAttempts(), all = agg(list), p = pct(all.r, all.t);
+  const td = agg(list.filter(a => a.date === today()));
+  const days = stPeriod === '7' ? 7 : 30;
+  const bySubj = groupBy(list, aSubjKey, aSubjName);
+  const byTopic = groupBy(list.filter(a => aTopicName(a)), a => aSubjKey(a) + '|' + normName(aTopicName(a)), a => aTopicName(a));
+  const weak = byTopic.filter(g => g.t >= 5).sort((a, b) => a.r / a.t - b.r / b.t || b.t - a.t).slice(0, 5).filter(g => pct(g.r, g.t) < 70);
+  const manual = [...list].filter(a => !a.questionId).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 8);
+  const subjOpts = [...new Map([...subjects().map(s => [s.id, s.name]), ...S.attempts.filter(a => !subj(a.subjectId)).map(a => [aSubjKey(a), aSubjName(a)])])];
+  const head = `<div class="srow head"><div>Matéria</div><div class="num">Feitas</div><div class="num">Acertos</div><div class="num">Erros</div><div>Aproveitamento</div></div>`;
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:12px"><div><h2>Estatísticas</h2><p class="muted" style="margin:0">Acertos e erros das questões resolvidas no app e das que você lançou.</p></div>
+    <button class="btn pri" data-act="launch">+ Lançar questões feitas fora</button></div>
+  <div class="toolbar">
+    <div class="field"><label for="fsubj">Matéria</label><select id="fsubj"><option value="">Todas as matérias</option>${subjOpts.map(([k, v]) => `<option value="${esc(k)}" ${k === fSubj ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+    <div class="field"><label for="stper">Período</label><select id="stper">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${k === stPeriod ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+  <section class="grid g3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));margin-bottom:16px">
+    <div class="card"><div class="muted small">Questões resolvidas</div><div class="stat">${all.t}</div><p class="muted small" style="margin:6px 0 0">${td.t ? `${td.t} hoje` : 'Nenhuma hoje'}</p></div>
+    <div class="card"><div class="muted small">Acertos</div><div class="stat" style="color:var(--ok)">${all.r}</div></div>
+    <div class="card"><div class="muted small">Erros</div><div class="stat" style="color:var(--danger)">${all.t - all.r}</div></div>
+    <div class="card"><div class="muted small">Aproveitamento</div><div class="stat">${p}%</div><div class="sp" style="height:10px"></div>${all.t ? accCell(all.r, all.t).replace(/<b class="num"[^>]*>.*?<\/b>/, '') : bar(0, 'var(--soft)')}</div>
+  </section>
+  ${!all.t ? `<div class="card empty"><h2>Nenhuma questão ${stPeriod === 'tudo' ? 'ainda' : 'neste período'}</h2><p class="muted">Resolva questões na aba Questões ou lance as que você fez em outro lugar, como o TEC.</p>
+    <div class="row" style="justify-content:center;margin-top:14px"><a class="btn" href="#questoes" style="text-decoration:none;display:inline-flex;align-items:center">Ir para as questões</a><button class="btn pri" data-act="launch">Lançar questões</button></div></div>` : `
+  <section class="card" style="margin-bottom:16px"><h3>Desempenho por matéria</h3>
+    <p class="muted small">Toque numa matéria para ver por assunto. Verde a partir de 70% de acerto, amarelo de 50% a 69%, vermelho abaixo de 50%.</p>
+    ${head}${bySubj.map(g => { const tps = groupBy(g.items, a => normName(aTopicName(a)) || '~', a => aTopicName(a) || 'Sem assunto');
+      return `<details class="sd"><summary>${sRow(`<span class="dot" style="background:${subj(g.key) ? subj(g.key).color : '#888'}"></span> ${esc(g.name)} <span class="muted small">${accWord(pct(g.r, g.t))}</span>`, g)}</summary>
+        <div class="sub">${tps.map(t => sRow(esc(t.name), t)).join('')}</div></details>`; }).join('')}
+  </section>
+  <div class="grid g2" style="margin-bottom:16px">
+    <section class="card"><h3>Questões por dia</h3>${dayChart(list, days)}</section>
+    <section class="card"><h3>Onde você mais erra</h3>
+      ${weak.length ? `<p class="muted small">Assuntos com pelo menos 5 questões e menos de 70% de acerto no período.</p>${weak.map(g => { const a0 = g.items[0];
+        return `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)"><div><b>${esc(g.name)}</b><div class="muted small">${esc(aSubjName(a0))} · ${g.r} de ${g.t} certas · ${pct(g.r, g.t)}%</div></div>
+        ${S.questions.some(q => aSubjKey({ subjectId: q.subjectId }) === aSubjKey(a0) && normName(qTopicName(q)) === normName(g.name)) ? `<button class="btn sm" data-act="trainweak" data-s="${esc(aSubjKey(a0))}" data-t="${esc(normName(g.name))}">Treinar</button>` : ''}</div>`; }).join('')}`
+        : '<p class="muted">Nenhum assunto fraco por enquanto. Aparecem aqui os assuntos com pelo menos 5 questões e menos de 70% de acerto.</p>'}
+    </section>
+  </div>`}
+  ${manual.length ? `<section class="card"><h3>Lançamentos de fora do app</h3>${manual.map(a => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <div><b>${esc(aSubjName(a))}</b>${aTopicName(a) ? ' · ' + esc(aTopicName(a)) : ''}<div class="muted small">${fmt(a.date)} · ${aRight(a)} de ${aTot(a)} certas${a.source ? ' · ' + esc(a.source) : ''}</div></div>
+    <button class="ic" data-act="dellaunch" data-id="${a.id}" aria-label="Apagar este lançamento">✕</button></div>`).join('')}</section>` : ''}`;
+}
+
 /* ===================== telas ===================== */
 function viewHoje() {
   if (!S.subjects.length) return storageBanner() + emptyStart();
@@ -1815,6 +1957,7 @@ function viewHoje() {
   <section class="grid g3">
     <div class="card"><div class="muted small">Tópicos estudados</div><div class="stat">${stT}<span class="muted" style="font-size:20px"> / ${totT}</span></div><div class="sp"></div>${bar(pct(stT, totT), 'var(--acc)')}</div>
     <div class="card"><div class="muted small">Estudo nesta semana</div><div class="stat">${hm(wm.done)}</div><p class="muted small" style="margin:6px 0 0">de ${hm(wm.plan)} planejados</p></div>
+    ${(() => { const w = agg(S.attempts.filter(a => String(a.date) >= weekStartOf(d) && aTot(a) > 0)); return `<a class="card" href="#estatisticas" style="color:inherit;text-decoration:none"><div class="muted small">Questões nesta semana</div><div class="stat">${w.t}</div><p class="muted small" style="margin:6px 0 0">${w.t ? `${pct(w.r, w.t)}% de acerto · ver estatísticas` : 'Resolva ou lance questões para ver aqui'}</p></a>`; })()}
     <div class="card"><div class="muted small">Dias seguidos estudando</div><div class="stat">${st}</div><p class="muted small" style="margin:6px 0 0">${st ? 'Conta os dias com pelo menos um check-in' : 'Dê um check-in hoje para começar'}</p></div>
   </section>`;
 }
@@ -1948,7 +2091,7 @@ function viewAjustes() {
       <div class="row"><button class="btn danger" data-act="wipe">Apagar todos os dados</button>${!S.subjects.length ? '<button class="btn" data-act="demo">Carregar dados de exemplo</button>' : ''}</div>
     </section>
   </div>
-  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, anotações, flashcards para o Anki, banco de questões, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
+  <p class="muted small" style="margin-top:18px">Meus estudos · versão do app ${APP_VERSION} (ciclo de estudo, matérias, tópicos, cronograma, anotações, flashcards para o Anki, banco de questões, estatísticas, backup e sincronização pelo GitHub). Formato dos dados: versão ${SCHEMA}.</p>`;
 }
 
 function syncCard() {
@@ -1986,7 +2129,7 @@ function syncCard() {
 
 /* ===================== roteamento ===================== */
 const VIEWS = { ciclo: () => viewCiclo(), hoje: () => viewHoje(), cronograma: () => viewCronograma(), materias: () => viewMaterias(),
-  anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), questoes: () => viewQuestoes(), resolver: () => viewResolver(), ajustes: () => viewAjustes() };
+  anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), questoes: () => viewQuestoes(), resolver: () => viewResolver(), estatisticas: () => viewEstatisticas(), ajustes: () => viewAjustes() };
 const NAV_OF = { flashcards: 'anotacoes', resolver: 'questoes' }; // telas que acendem outra aba do menu
 function currentView() {
   const h = location.hash.slice(1);
@@ -2000,6 +2143,7 @@ function render() {
   const [v, id, kind] = currentView();
   $('#hojeData').textContent = fmtLong(today());
   const nv = NAV_OF[v] || v;
+  if (fSubj && !subj(fSubj) && v !== 'estatisticas') fSubj = ''; // matéria que só existe no histórico de respostas
   document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.v === nv) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const key = v + (id || '');
   if (key !== lastView) topicFilter = 'todos';
@@ -2170,6 +2314,10 @@ document.addEventListener('click', e => {
     case 'quizstart': quizStart(qFiltered().map(q => q.id)); break;
     case 'quizone': { const keep = qShuffle; qShuffle = false; quizStart([id]); qShuffle = keep; break; }
     case 'quiznext': quizNext(); break;
+    case 'launch': dlgLaunch(); break;
+    case 'dellaunch': { const a = S.attempts.find(x => x.id === id); if (!a) break;
+      commit(`Lançamento de ${aTot(a)} questões apagado`, st => { st.attempts = st.attempts.filter(x => x.id !== id); }); break; }
+    case 'trainweak': { const sk = el.dataset.s; fSubj = subj(sk) ? sk : ''; qTopic = el.dataset.t; qStatus = 'todas'; location.hash = 'questoes'; break; }
     case 'quizwrong': if (Quiz) { const keep = qShuffle; quizStart(Quiz.ids.filter(x => Quiz.answers[x] && !Quiz.answers[x].correct)); qShuffle = keep; } break;
     case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins, o ciclo de estudo, as anotações, os flashcards, as questões e as respostas serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
       commit('Todos os dados foram apagados', st => { const nd = empty(); Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
@@ -2189,6 +2337,7 @@ document.addEventListener('change', e => {
   }
   if (el.id === 'fsubj') { fSubj = el.value; render(); }
   if (el.id === 'qtopic') { qTopic = el.value; render(); }
+  if (el.id === 'stper') { stPeriod = el.value; render(); }
   if (el.id === 'qstatus') { qStatus = el.value; render(); }
   if (el.id === 'qshuffle') { qShuffle = el.checked; }
   if (el.id === 'imc-f' && el.files && el.files[0]) {
