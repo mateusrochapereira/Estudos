@@ -2151,7 +2151,7 @@ function viewNota(id) {
   <p><a href="#anotacoes">‹ Anotações</a></p>
   <div class="card" style="border-top:6px solid ${subjColor(n.subjectId)};margin-bottom:16px">
     <div class="row between"><div><h2>${esc(n.title || 'Sem título')}</h2><p class="muted" style="margin:0">${esc(subjName(n.subjectId))}${tp ? ' · ' + esc(tp) : ''} · ${esc(fmtLong(n.date))}</p></div>
-      <div class="row"><button class="btn sm" data-act="editnote" data-id="${n.id}">Editar dados</button><button class="btn sm danger" data-act="delnote" data-id="${n.id}">Excluir</button></div></div>
+      <div class="row"><label class="btn sm pri" for="noteFile" title="PDF, Word, PowerPoint ou texto: vira flashcards">Enviar PDF ou arquivo</label><button class="btn sm" data-act="editnote" data-id="${n.id}">Editar dados</button><button class="btn sm danger" data-act="delnote" data-id="${n.id}">Excluir</button></div></div>
   </div>
   <div class="card">
     <form class="row" id="quickNote" style="margin-bottom:10px" autocomplete="off">
