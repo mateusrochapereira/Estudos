@@ -254,6 +254,9 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// segurança (1.9.1): formatos aceitos para ids, datas e cores que vêm de backup ou do GitHub
+const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/, ISO_DAY = /^\d{4}-\d{2}-\d{2}$/, HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const safeColor = c => HEX_COLOR.test(String(c)) ? c : '#888888';
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -278,7 +281,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
 const empty = () => ({
@@ -326,14 +329,39 @@ function cycleSeed(withChecks = true, prefix = '') {
   });
   return out;
 }
+const NUM_FIELDS = ['minutes', 'qMinutes', 'order', 'number', 'done', 'total', 'right'];
+function cleanItem(x) {
+  for (const k of Object.keys(x)) {
+    const v = x[k];
+    if (k !== 'id' && k.endsWith('Id') && v != null && !(typeof v === 'string' && SAFE_ID.test(v))) x[k] = null;
+    else if ((k === 'date' || k === 'studiedAt') && v != null && !(typeof v === 'string' && ISO_DAY.test(v))) {
+      const m = typeof v === 'string' && v.match(/^\d{4}-\d{2}-\d{2}/); // aproveita a data do começo; se não houver, data fica hoje e estudo fica sem data
+      x[k] = m ? m[0] : k === 'date' ? today() : null;
+    }
+    else if (NUM_FIELDS.includes(k) && v != null && typeof v !== 'number') x[k] = Number.isFinite(+v) ? +v : 0;
+    else if (NUM_FIELDS.includes(k) && typeof v === 'number' && !Number.isFinite(v)) x[k] = 0;
+  }
+  if ('weekday' in x) { const w = Math.round(+x.weekday); x.weekday = w >= 0 && w <= 6 ? w : 0; }
+  if ('color' in x) x.color = safeColor(x.color);
+  if ('reviews' in x) x.reviews = Array.isArray(x.reviews) ? x.reviews.filter(r => typeof r === 'string' && ISO_DAY.test(r)) : [];
+  if ('part' in x && x.part !== 'main' && x.part !== 'q') x.part = 'main';
+  if ('cyclePart' in x && x.cyclePart != null && x.cyclePart !== 'main' && x.cyclePart !== 'q') x.cyclePart = 'main';
+  return x;
+}
 function normalize(d) {
   const base = empty();
   if (!d || typeof d !== 'object') return base;
   const from = Number(d.version) || 1;
   const out = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) } };
   for (const k of ALL_COLS) if (!Array.isArray(out[k])) out[k] = [];
+  // segurança (1.9.1): só entram itens com id no formato do app; ids de ligação, datas, números e cores
+  // fora do formato são trocados por um valor neutro, para nada de um backup adulterado virar código na página
+  for (const k of ALL_COLS) out[k] = out[k].filter(x => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && SAFE_ID.test(x.id)).map(cleanItem);
+  out.settings.reviewDays = Array.isArray(out.settings.reviewDays) ? out.settings.reviewDays.map(Number).filter(n => Number.isInteger(n) && n > 0 && n < 10000) : [];
+  if (!out.settings.reviewDays.length) out.settings.reviewDays = base.settings.reviewDays;
+  if (out.settings.claudeQN != null) { const q = Math.round(+out.settings.claudeQN); if (Number.isFinite(q) && q > 0 && q <= 100) out.settings.claudeQN = q; else delete out.settings.claudeQN; }
+  if (out.settings.lastBackup != null && typeof out.settings.lastBackup !== 'string') out.settings.lastBackup = null;
   out.topics.forEach(t => { if (!Array.isArray(t.reviews)) t.reviews = []; if (t.studiedAt === undefined) t.studiedAt = null; });
-  if (!Array.isArray(out.settings.reviewDays)) out.settings.reviewDays = base.settings.reviewDays;
   // migração 1 → 2: sem dados de ciclo salvos, começa com o ciclo atual (19 ciclos e as marcações de hoje)
   if (from < 2 && !CYCLE_COLS.some(k => Array.isArray(d[k]) && d[k].length)) {
     Object.assign(out, cycleSeed(true));
@@ -873,9 +901,9 @@ form.addEventListener('submit', e => {
 });
 const colorPicker = (cur) => `<div class="colors" role="radiogroup" aria-label="Cor">${COLORS.map(c =>
   `<input type="radio" name="color" value="${c}" style="--c:${c}" aria-label="Cor ${c}" ${c === cur ? 'checked' : ''}>`).join('')}</div>`;
-const subjOptions = (cur) => subjects().map(s => `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+const subjOptions = (cur) => subjects().map(s => `<option value="${esc(s.id)}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
 const topicOptions = (sid, cur, blank = '— sem tópico específico —') => `<option value="">${blank}</option>` +
-  topicsOf(sid).map(t => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>${t.studiedAt ? '✓ ' : ''}${esc(t.title)}</option>`).join('');
+  topicsOf(sid).map(t => `<option value="${esc(t.id)}" ${t.id === cur ? 'selected' : ''}>${t.studiedAt ? '✓ ' : ''}${esc(t.title)}</option>`).join('');
 
 /* ===================== diálogos ===================== */
 function dlgSubject(s) {
@@ -918,7 +946,7 @@ function dlgTopics(sid) {
 function dlgTopicEdit(t) {
   openDialog(`<h3>Editar tópico</h3>
     <div class="field"><label for="f-tt">Nome do tópico</label><input type="text" id="f-tt" name="title" required value="${esc(t.title)}" autofocus></div>
-    <div class="field"><label for="f-sd">Estudado em</label><input type="date" id="f-sd" name="studiedAt" value="${t.studiedAt || ''}">
+    <div class="field"><label for="f-sd">Estudado em</label><input type="date" id="f-sd" name="studiedAt" value="${esc(t.studiedAt || '')}">
     <p class="muted small">Deixe vazio se ainda não estudou.</p></div>
     <div class="field"><label for="f-rv">Datas das revisões (uma por linha, dd/mm/aaaa)</label><textarea id="f-rv" name="reviews" style="min-height:90px">${t.reviews.map(r => { const [y, m, d] = r.split('-'); return `${d}/${m}/${y}`; }).join('\n')}</textarea></div>
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Salvar</button></div>`,
@@ -946,7 +974,7 @@ function dlgSlot(slot, weekday) {
     <div class="field"><label>Tipo</label><div class="radios">
       <label><input type="radio" name="kind" value="estudo" ${!slot || slot.kind === 'estudo' ? 'checked' : ''}> Estudo</label>
       <label><input type="radio" name="kind" value="revisao" ${slot && slot.kind === 'revisao' ? 'checked' : ''}> Revisão</label></div></div>
-    <div class="field"><label for="f-m">Duração (minutos)</label><input type="number" id="f-m" name="minutes" min="5" max="720" step="5" value="${slot ? slot.minutes : 60}"></div>
+    <div class="field"><label for="f-m">Duração (minutos)</label><input type="number" id="f-m" name="minutes" min="5" max="720" step="5" value="${esc(slot ? slot.minutes : 60)}"></div>
     ${isNew ? '' : '<p class="muted small">Mudar o bloco não altera os check-ins que você já deu.</p>'}
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Adicionar ao cronograma' : 'Salvar'}</button></div>`,
   d => {
@@ -968,14 +996,14 @@ function dlgCheckin(slot, date, presetSubject) {
   const tid = slot && slot.topicId ? slot.topicId : suggestTopic(sid, kind);
   openDialog(`<h3>${avulso ? 'Registrar estudo' : 'Check-in: ' + esc(subj(sid).name)}</h3>
     <p class="muted">${esc(fmtLong(date))}</p>
-    ${avulso ? `<div class="field"><label for="c-d">Data</label><input type="date" id="c-d" name="date" value="${date}" max="${today()}"></div>
+    ${avulso ? `<div class="field"><label for="c-d">Data</label><input type="date" id="c-d" name="date" value="${esc(date)}" max="${today()}"></div>
     <div class="field"><label for="c-s">Matéria</label><select id="c-s" name="subjectId" data-topicsel="c-t">${subjOptions(sid)}</select></div>` : ''}
     <div class="field"><label>O que você fez</label><div class="radios" id="c-kind">
       <label><input type="radio" name="kind" value="estudo" ${kind === 'estudo' ? 'checked' : ''}> Estudei</label>
       <label><input type="radio" name="kind" value="revisao" ${kind === 'revisao' ? 'checked' : ''}> Revisei</label></div></div>
     <div class="field"><label for="c-t">Tópico</label><select id="c-t" name="topicId">${topicOptions(sid, tid)}</select></div>
     <div class="field"><label class="inline"><input type="checkbox" name="mark" checked> <span id="c-marklbl">${kind === 'revisao' ? 'Registrar a revisão no tópico' : 'Marcar o tópico como estudado'}</span></label></div>
-    <div class="field"><label for="c-m">Minutos</label><input type="number" id="c-m" name="minutes" min="0" max="900" step="5" value="${slot ? slot.minutes : 60}"></div>
+    <div class="field"><label for="c-m">Minutos</label><input type="number" id="c-m" name="minutes" min="0" max="900" step="5" value="${esc(slot ? slot.minutes : 60)}"></div>
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Salvar check-in</button></div>`,
   d => {
     const day = avulso ? (d.date || date) : date;
@@ -1015,17 +1043,17 @@ function blockHTML(slot, date, compact) {
   const future = date > today();
   const ct = c && c.topicTitle ? c.topicTitle : (t ? t.title : '');
   const label = c ? `Desfazer check-in de ${s.name}` : `Dar check-in em ${s.name}`;
-  return `<div class="block" style="--c:${s.color}">
-    <button class="check ${c ? 'done' : ''}" data-act="${c ? 'uncheck' : 'check'}" data-id="${slot.id}" data-date="${date}" ${future && !c ? 'disabled' : ''} aria-label="${esc(label)}" title="${future && !c ? 'Esse dia ainda não chegou' : esc(label)}">✓</button>
+  return `<div class="block" style="--c:${esc(s.color)}">
+    <button class="check ${c ? 'done' : ''}" data-act="${c ? 'uncheck' : 'check'}" data-id="${esc(slot.id)}" data-date="${esc(date)}" ${future && !c ? 'disabled' : ''} aria-label="${esc(label)}" title="${future && !c ? 'Esse dia ainda não chegou' : esc(label)}">✓</button>
     <div class="info"><div class="t">${esc(s.name)}</div>
       <div class="s">${slot.kind === 'revisao' ? 'Revisão' : 'Estudo'} · ${hm(c ? c.minutes : slot.minutes)}${ct ? ' · ' + esc(ct) : ''}</div></div>
-    ${compact ? `<div class="acts"><button class="ic" data-act="editslot" data-id="${slot.id}" aria-label="Editar bloco" title="Editar">✎</button><button class="ic" data-act="delslot" data-id="${slot.id}" aria-label="Excluir bloco" title="Excluir">✕</button></div>` : ''}
+    ${compact ? `<div class="acts"><button class="ic" data-act="editslot" data-id="${esc(slot.id)}" aria-label="Editar bloco" title="Editar">✎</button><button class="ic" data-act="delslot" data-id="${esc(slot.id)}" aria-label="Excluir bloco" title="Excluir">✕</button></div>` : ''}
   </div>`;
 }
 function extraHTML(c) {
   const s = subj(c.subjectId);
-  return `<div class="block" style="--c:${s ? s.color : '#888'}">
-    <button class="check done" data-act="uncheckx" data-id="${c.id}" aria-label="Desfazer registro" title="Desfazer registro">✓</button>
+  return `<div class="block" style="--c:${esc(s ? s.color : '#888')}">
+    <button class="check done" data-act="uncheckx" data-id="${esc(c.id)}" aria-label="Desfazer registro" title="Desfazer registro">✓</button>
     <div class="info"><div class="t">${esc(s ? s.name : c.subjectName)} <span class="chip">${c.cycleItemId ? 'ciclo' : 'avulso'}</span></div>
     <div class="s">${c.cyclePart === 'q' ? 'Questões' : c.kind === 'revisao' ? 'Revisão' : 'Estudo'} · ${hm(c.minutes)}${c.topicTitle ? ' · ' + esc(c.topicTitle) : ''}</div></div></div>`;
 }
@@ -1101,7 +1129,7 @@ function cyToggle(itemId, part) { // abre a pergunta do tempo; marcar, mudar o t
       <div class="field" style="flex:1"><label for="cy-mi">Minutos</label><input type="number" id="cy-mi" name="m" min="0" max="59" step="1" inputmode="numeric" value="${m0 % 60}" autofocus></div>
     </div>
     ${cyMin(x, part) ? `<p class="muted small">Meta deste item: ${hm(cyMin(x, part))}.</p>` : ''}
-    <div class="dlgacts">${k ? `<button type="button" class="btn danger" data-act="cyuncheck" data-id="${x.id}" data-part="${part}" style="margin-right:auto">Desmarcar</button>` : ''}
+    <div class="dlgacts">${k ? `<button type="button" class="btn danger" data-act="cyuncheck" data-id="${esc(x.id)}" data-part="${part}" style="margin-right:auto">Desmarcar</button>` : ''}
       <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${k ? 'Salvar tempo' : 'Marcar como feito'}</button></div>`,
   d => {
     const min = Math.round((+d.h || 0) * 60 + (+d.m || 0));
@@ -1153,7 +1181,7 @@ function cyFinish() {
 }
 function dlgCycleCount() {
   openDialog(`<h3>Número de ciclos</h3>
-    <div class="field"><label for="cy-n">Ciclos</label><input type="number" id="cy-n" name="n" min="0" max="9999" step="1" value="${S.settings.cycleCount}" autofocus></div>
+    <div class="field"><label for="cy-n">Ciclos</label><input type="number" id="cy-n" name="n" min="0" max="9999" step="1" value="${esc(S.settings.cycleCount)}" autofocus></div>
     <p class="muted small">Mudar o número à mão não mexe nas marcações nem no histórico.</p>
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Salvar</button></div>`,
   d => {
@@ -1169,13 +1197,13 @@ function dlgCycleItem(x, blockId) {
   openDialog(`<h3>${isNew ? 'Nova matéria no ciclo' : 'Editar matéria do ciclo'}</h3>
     <div class="field"><label for="cy-name">Matéria</label><input type="text" id="cy-name" name="name" list="cy-names" required maxlength="80" value="${esc(x ? x.name : '')}" autofocus placeholder="Ex.: Língua Portuguesa">
       <datalist id="cy-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
-    <div class="field"><label for="cy-b">Bloco</label><select id="cy-b" name="blockId">${cyBlocks().map(b => `<option value="${b.id}" ${b.id === bid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cy-b">Bloco</label><select id="cy-b" name="blockId">${cyBlocks().map(b => `<option value="${esc(b.id)}" ${b.id === bid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
     <div class="grid g2" style="gap:0 14px">
-      <div class="field"><label for="cy-m">Meta de estudo ou revisão (minutos)</label><input type="number" id="cy-m" name="minutes" min="0" max="720" step="5" value="${x ? x.minutes : 60}"></div>
+      <div class="field"><label for="cy-m">Meta de estudo ou revisão (minutos)</label><input type="number" id="cy-m" name="minutes" min="0" max="720" step="5" value="${esc(x ? x.minutes : 60)}"></div>
       <div class="field"><label class="inline" style="margin-top:28px"><input type="checkbox" id="cy-q" name="hasQ" ${(x ? x.qMinutes > 0 : (cyBlock(bid) || {}).kind !== 'revisao') ? 'checked' : ''}> Marcação de questões</label></div>
     </div>
     <p class="muted small">A meta só sugere o tempo: ao marcar, você informa quanto estudou. As questões são só uma marcação, sem tempo.</p>
-    <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelitem" data-id="${x.id}" style="margin-right:auto">Tirar do ciclo</button>`}
+    <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelitem" data-id="${esc(x.id)}" style="margin-right:auto">Tirar do ciclo</button>`}
       <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Adicionar' : 'Salvar'}</button></div>`,
   d => {
     const name = String(d.name || '').trim(); if (!name) return false;
@@ -1198,7 +1226,7 @@ function dlgCycleBlock(b) {
     <div class="field"><label>Tipo</label><div class="radios">
       <label><input type="radio" name="kind" value="estudo" ${!b || b.kind === 'estudo' ? 'checked' : ''}> Estudo</label>
       <label><input type="radio" name="kind" value="revisao" ${b && b.kind === 'revisao' ? 'checked' : ''}> Revisão</label></div></div>
-    <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelblock" data-id="${b.id}" style="margin-right:auto">Excluir bloco</button>`}
+    <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelblock" data-id="${esc(b.id)}" style="margin-right:auto">Excluir bloco</button>`}
       <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar bloco' : 'Salvar'}</button></div>`,
   d => {
     const name = String(d.name || '').trim(); if (!name) return false;
@@ -1246,21 +1274,21 @@ function viewCiclo() {
     return `<section class="card" aria-label="${esc(b.name)}">
       <div class="cyhead"><h3>${esc(b.name)}</h3><div class="row">
         <span class="chip">${b.kind === 'revisao' ? 'Revisão' : 'Estudo'}</span><span class="chip ${parts && dn === parts ? 'ok' : ''}">${dn}/${parts}</span>
-        ${cycleEdit ? `<button class="ic" data-act="cyblkup" data-id="${b.id}" aria-label="Mover bloco para cima" ${bi === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cyblkdown" data-id="${b.id}" aria-label="Mover bloco para baixo" ${bi === blocks.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyeditblock" data-id="${b.id}" aria-label="Editar bloco ${esc(b.name)}">✎</button>` : ''}
+        ${cycleEdit ? `<button class="ic" data-act="cyblkup" data-id="${esc(b.id)}" aria-label="Mover bloco para cima" ${bi === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cyblkdown" data-id="${esc(b.id)}" aria-label="Mover bloco para baixo" ${bi === blocks.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyeditblock" data-id="${esc(b.id)}" aria-label="Editar bloco ${esc(b.name)}">✎</button>` : ''}
       </div></div>
       ${items.length ? items.map((x, i) => {
         const ps = cyParts(x), full = ps.every(p => cyCheck(x.id, p));
-        return `<div class="cyi ${full ? 'full' : ''} ${nextIds.includes(x.id) ? 'next' : ''}" style="--c:${cyColor(x.name)}">
+        return `<div class="cyi ${full ? 'full' : ''} ${nextIds.includes(x.id) ? 'next' : ''}" style="--c:${esc(cyColor(x.name))}">
           <div class="info"><div class="nm">${esc(x.name)}${nextIds.includes(x.id) ? ' <span class="chip">seguinte</span>' : ''}</div>
             <div class="s">${(() => { const dn = ps.filter(p => cyCheck(x.id, p)); const km = cyCheck(x.id, 'main'), kq = x.qMinutes > 0 && cyCheck(x.id, 'q');
               const meta = 'Meta: ' + hm(x.minutes) + (x.qMinutes ? ' + questões' : '');
               if (!km) return kq ? 'Questões feitas · ' + meta : meta;
               return 'Feito: ' + hm(cyDoneMin(x, 'main', km)) + (kq ? ' + questões' : ''); })()}</div></div>
           <div class="parts">${ps.map(p => { const k = cyCheck(x.id, p), lbl = cyPartLabel(x, p, k);
-            return `<button class="pchk" data-act="cychk" data-id="${x.id}" data-part="${p}" aria-pressed="${!!k}" title="${k ? (k.date ? 'Feito em ' + fmt(k.date) + '. Toque para corrigir o tempo ou desmarcar' : 'Feito. Toque para corrigir o tempo ou desmarcar') : 'Marcar como feito e informar o tempo'}" aria-label="${esc(x.name)}: ${esc(lbl)}"><span class="bx">✓</span>${esc(lbl)}</button>`; }).join('')}</div>
-          ${cycleEdit ? `<div class="row" style="gap:0"><button class="ic" data-act="cyup" data-id="${x.id}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cydown" data-id="${x.id}" aria-label="Mover para baixo" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyedititem" data-id="${x.id}" aria-label="Editar ${esc(x.name)}">✎</button></div>` : ''}
+            return `<button class="pchk" data-act="cychk" data-id="${esc(x.id)}" data-part="${p}" aria-pressed="${!!k}" title="${k ? (k.date ? 'Feito em ' + fmt(k.date) + '. Toque para corrigir o tempo ou desmarcar' : 'Feito. Toque para corrigir o tempo ou desmarcar') : 'Marcar como feito e informar o tempo'}" aria-label="${esc(x.name)}: ${esc(lbl)}"><span class="bx">✓</span>${esc(lbl)}</button>`; }).join('')}</div>
+          ${cycleEdit ? `<div class="row" style="gap:0"><button class="ic" data-act="cyup" data-id="${esc(x.id)}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cydown" data-id="${esc(x.id)}" aria-label="Mover para baixo" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyedititem" data-id="${esc(x.id)}" aria-label="Editar ${esc(x.name)}">✎</button></div>` : ''}
         </div>`; }).join('') : '<p class="muted">Nenhuma matéria neste bloco.</p>'}
-      ${cycleEdit ? `<button class="add" data-act="cyadditem" data-id="${b.id}">+ matéria</button>` : ''}
+      ${cycleEdit ? `<button class="add" data-act="cyadditem" data-id="${esc(b.id)}">+ matéria</button>` : ''}
     </section>`;
   }).join('');
   const hist = [...S.cycleHistory].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.number - a.number);
@@ -1282,7 +1310,7 @@ const nowISO = () => new Date().toISOString();
 const clip = (v, n) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const subjName = id => (subj(id) || {}).name || 'Matéria excluída';
-const subjColor = id => (subj(id) || {}).color || '#888';
+const subjColor = id => safeColor((subj(id) || {}).color);
 function ensureSubject(st, name) { // acha a matéria pelo nome (sem acento/maiúscula) ou cria
   name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) return null;
@@ -1401,11 +1429,11 @@ function autoEdital() {
 // matérias cadastradas e as do ciclo que ainda não foram cadastradas (estas entram com "+" no valor)
 function subjChoice(cur) {
   const extra = [...new Set(S.cycleItems.map(i => i.name))].filter(n => !subjByName(n)).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  return subjects().map(s => `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('') +
+  return subjects().map(s => `<option value="${esc(s.id)}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('') +
     extra.map(n => `<option value="+${esc(n)}">${esc(n)}</option>`).join('');
 }
 const pickSubject = (st, v) => String(v || '').startsWith('+') ? ensureSubject(st, v.slice(1)) : ((st.subjects.find(s => s.id === v) || {}).id || null);
-const subjFilterSel = () => `<div class="field"><label for="fsubj">Matéria</label><select id="fsubj"><option value="">Todas as matérias</option>${subjects().map(s => `<option value="${s.id}" ${s.id === fSubj ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`;
+const subjFilterSel = () => `<div class="field"><label for="fsubj">Matéria</label><select id="fsubj"><option value="">Todas as matérias</option>${subjects().map(s => `<option value="${esc(s.id)}" ${s.id === fSubj ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`;
 const subTabs = cur => `<div class="tabs" role="group" aria-label="Anotações ou flashcards" style="margin-bottom:14px">
   <a href="#anotacoes" ${cur === 'anotacoes' ? 'aria-current="page"' : ''}>Anotações</a><a href="#flashcards" ${cur === 'flashcards' ? 'aria-current="page"' : ''}>Flashcards (${S.cards.length})</a></div>`;
 const noteById = id => S.notes.find(n => n.id === id);
@@ -1440,7 +1468,7 @@ function dlgNote(n) {
     <div class="field"><label for="n-ns">Ou uma matéria nova</label><input type="text" id="n-ns" name="newSubj" maxlength="80" placeholder="Deixe vazio para usar a de cima"></div>
     <div class="field"><label for="n-ti">Aula</label><input type="text" id="n-ti" name="title" maxlength="140" value="${esc(n ? n.title : '')}" placeholder="Ex.: Aula 03 · Atos administrativos" autofocus></div>
     <div class="field"><label for="n-t">Tópico do edital (opcional)</label><select id="n-t" name="topicId">${topicOptions(sid, n ? n.topicId : '', '— nenhum —')}</select></div>
-    <div class="field"><label for="n-d">Data</label><input type="date" id="n-d" name="date" value="${n ? n.date : today()}"></div>
+    <div class="field"><label for="n-d">Data</label><input type="date" id="n-d" name="date" value="${esc(n ? n.date : today())}"></div>
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar e começar a escrever' : 'Salvar'}</button></div>`,
   d => {
     const typed = String(d.newSubj || '').trim();
@@ -1573,7 +1601,7 @@ function dlgToClaude() {
       <label><input type="radio" name="what" value="both" ${!['cards', 'questions'].includes(S.settings.claudeWhat) ? 'checked' : ''}> Os dois</label></div></div>
     <div class="grid g2" style="gap:0 14px">
       <div class="field"><label for="tc-qt">Tipo de questão</label><select id="tc-qt" name="qtype">${[['me', 'Múltipla escolha (A a E)'], ['ce', 'Certo ou errado'], ['mix', 'As duas']].map(([v, l]) => `<option value="${v}" ${v === (S.settings.claudeQType || 'me') ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="field"><label for="tc-qn">Questões por anotação</label><input type="number" id="tc-qn" name="qn" min="1" max="30" value="${S.settings.claudeQN || 5}"></div></div>
+      <div class="field"><label for="tc-qn">Questões por anotação</label><input type="number" id="tc-qn" name="qn" min="1" max="30" value="${esc(S.settings.claudeQN || 5)}"></div></div>
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri" autofocus>Montar o texto</button></div>`,
   d => {
     const what = ['cards', 'questions'].includes(d.what) ? d.what : 'both', qtype = ['me', 'ce', 'mix'].includes(d.qtype) ? d.qtype : 'me', qn = Math.max(1, Math.min(30, Math.round(+d.qn) || 5));
@@ -2062,12 +2090,12 @@ function noteFilesHTML(n) {
     const fresh = cs.filter(c => !c.exportedAt).length, isCur = cur && cur.name === name;
     return `<div class="frow"><div class="grow"><b>${esc(name)}</b><div class="muted small">${cs.length ? pl(cs.length, 'flashcard', 'flashcards') + (fresh ? `, ${fresh} ainda fora do Anki` : ', todos no Anki') : 'nenhum card ainda'}${isCur ? ' · lido agora' : ''}</div></div>
       <div class="row">${isCur ? `<button class="btn sm" data-act="filecards">Gerar flashcards</button><button class="btn sm" data-act="fileclaude">Pedir ao Claude</button>` : ''}
-      <button class="btn sm" data-act="fileimport" data-id="${n.id}" data-file="${esc(name)}">Importar do Claude</button>
-      ${cs.length ? `<button class="btn sm pri" data-act="fileanki" data-id="${n.id}" data-file="${esc(name)}">Mandar para o Anki</button>` : ''}</div></div>`;
+      <button class="btn sm" data-act="fileimport" data-id="${esc(n.id)}" data-file="${esc(name)}">Importar do Claude</button>
+      ${cs.length ? `<button class="btn sm pri" data-act="fileanki" data-id="${esc(n.id)}" data-file="${esc(name)}">Mandar para o Anki</button>` : ''}</div></div>`;
   }).join('');
   return `<div class="sp"></div><section class="card" id="noteFiles"><div class="row between"><div><h3 style="margin:0">Arquivos da aula</h3>
     <p class="muted small" style="margin:2px 0 0">Envie o PDF (ou Word, PowerPoint, texto) da aula: o app lê o texto e monta flashcards. O arquivo fica só no seu navegador, não é enviado.</p></div>
-    <label class="btn" for="noteFile">Enviar arquivo</label><input type="file" id="noteFile" data-id="${n.id}" accept="${FILE_ACCEPT}" hidden></div>
+    <label class="btn" for="noteFile">Enviar arquivo</label><input type="file" id="noteFile" data-id="${esc(n.id)}" accept="${FILE_ACCEPT}" hidden></div>
     ${rows ? `<div style="margin-top:10px">${rows}</div>` : ''}</section>`;
 }
 
@@ -2124,7 +2152,7 @@ function noteCardHTML(n) {
   const nc = S.cards.filter(c => c.noteId === n.id).length, tp = noteTopic(n);
   const sent = !String(n.text || '').trim() ? '' : !n.sentAt ? '<span class="chip warn">ainda não mandada ao Claude</span>'
     : noteUnsent(n) ? '<span class="chip warn">mudou depois do envio</span>' : `<span class="chip ok">mandada ao Claude ${fmt(n.sentAt.slice(0, 10))}</span>`;
-  return `<a class="card subj" href="#anotacao-${n.id}" style="--c:${subjColor(n.subjectId)}">
+  return `<a class="card subj" href="#anotacao-${esc(n.id)}" style="--c:${esc(subjColor(n.subjectId))}">
     <h3 style="margin-bottom:2px">${esc(n.title || 'Sem título')}</h3>
     <p class="muted small">${esc(subjName(n.subjectId))}${tp ? ' · ' + esc(tp) : ''} · ${fmt(n.date)}</p>
     <p class="small">${String(n.text || '').trim() ? esc(clip(n.text, 170)) : '<span class="muted">Vazia</span>'}</p>
@@ -2149,27 +2177,27 @@ function viewNota(id) {
   const cs = S.cards.filter(c => c.noteId === id), tp = noteTopic(n);
   return storageBanner() + `
   <p><a href="#anotacoes">‹ Anotações</a></p>
-  <div class="card" style="border-top:6px solid ${subjColor(n.subjectId)};margin-bottom:16px">
+  <div class="card" style="border-top:6px solid ${esc(subjColor(n.subjectId))};margin-bottom:16px">
     <div class="row between"><div><h2>${esc(n.title || 'Sem título')}</h2><p class="muted" style="margin:0">${esc(subjName(n.subjectId))}${tp ? ' · ' + esc(tp) : ''} · ${esc(fmtLong(n.date))}</p></div>
-      <div class="row"><label class="btn sm pri" for="noteFile" title="PDF, Word, PowerPoint ou texto: vira flashcards">Enviar PDF ou arquivo</label><button class="btn sm" data-act="editnote" data-id="${n.id}">Editar dados</button><button class="btn sm danger" data-act="delnote" data-id="${n.id}">Excluir</button></div></div>
+      <div class="row"><label class="btn sm pri" for="noteFile" title="PDF, Word, PowerPoint ou texto: vira flashcards">Enviar PDF ou arquivo</label><button class="btn sm" data-act="editnote" data-id="${esc(n.id)}">Editar dados</button><button class="btn sm danger" data-act="delnote" data-id="${esc(n.id)}">Excluir</button></div></div>
   </div>
   <div class="card">
     <form class="row" id="quickNote" style="margin-bottom:10px" autocomplete="off">
       <input type="text" id="qn" placeholder="Anotar rápido e Enter (entra no fim do texto)" aria-label="Anotar rápido" style="flex:1;min-width:200px"><button class="btn">Anotar</button></form>
     <label for="noteText" class="muted small" style="font-weight:500">Texto da aula</label>
-    <textarea id="noteText" class="ntext" data-id="${n.id}" spellcheck="true" placeholder="Escreva aqui enquanto assiste. Uma linha “pergunta :: resposta” vira flashcard.">${esc(n.text)}</textarea>
+    <textarea id="noteText" class="ntext" data-id="${esc(n.id)}" spellcheck="true" placeholder="Escreva aqui enquanto assiste. Uma linha “pergunta :: resposta” vira flashcard.">${esc(n.text)}</textarea>
     <div class="row between" style="margin-top:8px"><span class="muted small" id="noteSaved" role="status">Salvo automaticamente</span>
-      <button class="btn sm" data-act="notecards" data-id="${n.id}">Criar cards das linhas com ::</button></div>
+      <button class="btn sm" data-act="notecards" data-id="${esc(n.id)}">Criar cards das linhas com ::</button></div>
     <p class="muted small" style="margin:8px 0 0">Dica: escreva “Prazo do mandado de segurança :: 120 dias” para virar um flashcard na hora. Para o Claude fazer os cards do texto todo, use “Mandar para o Claude” na lista de anotações.</p>
   </div>
   ${noteFilesHTML(n)}
   ${cs.length ? `<div class="sp"></div><section class="card"><div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Flashcards desta anotação (${cs.length})</h3>
-    <button class="btn sm pri" data-act="noteanki" data-id="${n.id}">Mandar todos para o Anki</button></div>${cs.map(cardRow).join('')}</section>` : ''}`;
+    <button class="btn sm pri" data-act="noteanki" data-id="${esc(n.id)}">Mandar todos para o Anki</button></div>${cs.map(cardRow).join('')}</section>` : ''}`;
 }
 function cardRow(c) {
   return `<div class="fc"><div class="f">${esc(c.front)}</div><div class="b">${esc(c.back)}${c.file ? `<div class="muted small">Do arquivo ${esc(c.file)}</div>` : ''}</div>
     <div class="acts">${c.exportedAt ? '<span class="chip ok" title="Já mandado para o Anki">Anki</span>' : '<span class="chip">novo</span>'}
-    <button class="ic" data-act="editcard" data-id="${c.id}" aria-label="Editar flashcard">✎</button><button class="ic" data-act="delcard" data-id="${c.id}" aria-label="Excluir flashcard">✕</button></div></div>`;
+    <button class="ic" data-act="editcard" data-id="${esc(c.id)}" aria-label="Editar flashcard">✎</button><button class="ic" data-act="delcard" data-id="${esc(c.id)}" aria-label="Excluir flashcard">✕</button></div></div>`;
 }
 function viewFlashcards() {
   const list = S.cards.filter(c => !fSubj || c.subjectId === fSubj);
@@ -2184,7 +2212,7 @@ function viewFlashcards() {
   ${subTabs('flashcards')}
   <div class="toolbar">${subjFilterSel()}<span class="grow"></span><button class="btn" data-act="newcard">+ Novo card</button><button class="btn" data-act="importclaude">Importar do Claude</button></div>
   ${!list.length ? `<div class="card empty"><h2>Nenhum flashcard ainda</h2><p class="muted">Eles chegam de três jeitos: pelo Claude (em Anotações, “Mandar para o Claude” e depois “Importar do Claude”), das linhas “pergunta :: resposta” de uma anotação, ou criados aqui em “+ Novo card”.</p></div>`
-    : order.map(sid => { const cs = groups[sid].slice(0, Math.max(0, MAX - shown)); shown += cs.length; return cs.length ? `<section class="card" style="border-top:6px solid ${subjColor(sid)};margin-bottom:16px">
+    : order.map(sid => { const cs = groups[sid].slice(0, Math.max(0, MAX - shown)); shown += cs.length; return cs.length ? `<section class="card" style="border-top:6px solid ${esc(subjColor(sid))};margin-bottom:16px">
       <h3>${esc(subjName(sid))} <span class="muted small">${pl(groups[sid].length, 'card', 'cards')}</span></h3>${cs.map(cardRow).join('')}</section>` : ''; }).join('') +
       (list.length > MAX ? `<p class="muted small">Mostrando ${MAX} de ${list.length}. Escolha uma matéria para ver os outros.</p>` : '')}`;
 }
@@ -2289,11 +2317,11 @@ function viewQuestoes() {
 }
 function qRow(q) {
   const at = attemptsOf(q.id), la = at[at.length - 1], tn = qTopicName(q);
-  return `<div class="qrow" style="--c:${subjColor(q.subjectId)}"><div class="info">
+  return `<div class="qrow" style="--c:${esc(subjColor(q.subjectId))}"><div class="info">
     <div class="row" style="gap:6px;margin-bottom:4px"><span class="chip"><span class="dot" style="background:var(--c)"></span>${esc(subjName(q.subjectId))}</span>${tn ? `<span class="chip">${esc(clip(tn, 40))}</span>` : ''}<span class="chip">${q.type === 'ce' ? 'Certo ou errado' : 'Múltipla escolha'}</span>
       ${la ? `<span class="chip ${la.correct ? 'ok' : 'warn'}">${la.correct ? '✓ acertou' : '✗ errou'}${at.length > 1 ? ` · ${at.length} vezes` : ''}</span>` : ''}</div>
     <div>${esc(clip(q.text, 220))}</div></div>
-    <div class="acts"><button class="btn sm" data-act="quizone" data-id="${q.id}">Resolver</button><button class="ic" data-act="editq" data-id="${q.id}" aria-label="Editar questão">✎</button><button class="ic" data-act="delq" data-id="${q.id}" aria-label="Excluir questão">✕</button></div></div>`;
+    <div class="acts"><button class="btn sm" data-act="quizone" data-id="${esc(q.id)}">Resolver</button><button class="ic" data-act="editq" data-id="${esc(q.id)}" aria-label="Editar questão">✎</button><button class="ic" data-act="delq" data-id="${esc(q.id)}" aria-label="Excluir questão">✕</button></div></div>`;
 }
 
 // ---- modo de resolver ----
@@ -2341,13 +2369,13 @@ function viewResolver() {
   }).join('');
   return head + `
   <div class="muted small" style="margin-bottom:6px">Questão ${Quiz.i + 1} de ${n}</div>${bar(pct(Quiz.i, n), 'var(--acc)')}<div class="sp"></div>
-  <section class="card" style="border-top:6px solid ${subjColor(q.subjectId)}">
+  <section class="card" style="border-top:6px solid ${esc(subjColor(q.subjectId))}">
     <div class="row" style="gap:6px"><span class="chip">${esc(subjName(q.subjectId))}</span>${tn ? `<span class="chip">${esc(tn)}</span>` : ''}${q.source ? `<span class="chip">${esc(q.source)}</span>` : ''}</div>
     <div class="qtext">${esc(q.text)}</div>
     <form id="quizForm" autocomplete="off">${q.type === 'ce' ? '<p class="muted small" style="margin-top:-4px">Julgue o item.</p>' : ''}<div role="radiogroup" aria-label="Respostas">${optHTML}</div>
       ${a ? `<div class="fb ${a.correct ? 'ok' : 'no'}" role="status"><b>${a.correct ? 'Você acertou!' : `Você errou. Gabarito: ${ansLabel(q)}`}</b>${q.explanation ? `<div style="margin-top:6px;white-space:pre-wrap">${esc(q.explanation)}</div>` : ''}</div>` : ''}
       <div class="row" style="justify-content:flex-end;margin-top:8px">
-        ${a ? `<button class="btn sm" type="button" data-act="editq" data-id="${q.id}">Editar questão</button><button class="btn pri" type="button" data-act="quiznext" id="quizNextBtn">${Quiz.i + 1 < n ? 'Próxima' : 'Ver resultado'}</button>`
+        ${a ? `<button class="btn sm" type="button" data-act="editq" data-id="${esc(q.id)}">Editar questão</button><button class="btn pri" type="button" data-act="quiznext" id="quizNextBtn">${Quiz.i + 1 < n ? 'Próxima' : 'Ver resultado'}</button>`
           : `<button class="btn" type="button" data-act="quiznext">Pular</button><button class="btn pri">Responder</button>`}</div></form>
     <p class="muted small" style="margin:10px 0 0">Atalhos: ${q.type === 'ce' ? 'C ou E' : 'A a ' + LETTERS[q.options.length - 1]} para escolher, Enter para responder e seguir.</p>
   </section>`;
@@ -2451,7 +2479,7 @@ function viewEstatisticas() {
   <section class="card" style="margin-bottom:16px"><h3>Desempenho por matéria</h3>
     <p class="muted small">Toque numa matéria para ver por assunto. Verde a partir de 70% de acerto, amarelo de 50% a 69%, vermelho abaixo de 50%.</p>
     ${head}${bySubj.map(g => { const tps = groupBy(g.items, a => normName(aTopicName(a)) || '~', a => aTopicName(a) || 'Sem assunto');
-      return `<details class="sd"><summary>${sRow(`<span class="dot" style="background:${subj(g.key) ? subj(g.key).color : '#888'}"></span> ${esc(g.name)} <span class="muted small">${accWord(pct(g.r, g.t))}</span>`, g)}</summary>
+      return `<details class="sd"><summary>${sRow(`<span class="dot" style="background:${esc(subj(g.key) ? subj(g.key).color : '#888')}"></span> ${esc(g.name)} <span class="muted small">${accWord(pct(g.r, g.t))}</span>`, g)}</summary>
         <div class="sub">${tps.map(t => sRow(esc(t.name), t)).join('')}</div></details>`; }).join('')}
   </section>
   <div class="grid g2" style="margin-bottom:16px">
@@ -2465,7 +2493,7 @@ function viewEstatisticas() {
   </div>`}
   ${manual.length ? `<section class="card"><h3>Lançamentos de fora do app</h3>${manual.map(a => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)">
     <div><b>${esc(aSubjName(a))}</b>${aTopicName(a) ? ' · ' + esc(aTopicName(a)) : ''}<div class="muted small">${fmt(a.date)} · ${aRight(a)} de ${aTot(a)} certas${a.source ? ' · ' + esc(a.source) : ''}</div></div>
-    <button class="ic" data-act="dellaunch" data-id="${a.id}" aria-label="Apagar este lançamento">✕</button></div>`).join('')}</section>` : ''}`;
+    <button class="ic" data-act="dellaunch" data-id="${esc(a.id)}" aria-label="Apagar este lançamento">✕</button></div>`).join('')}</section>` : ''}`;
 }
 
 /* ===================== telas ===================== */
@@ -2485,14 +2513,14 @@ function viewHoje() {
       <p class="muted">${esc(fmtLong(d))}</p>
       ${slots.length ? slots.map(s => blockHTML(s, d)).join('') : `<p class="muted">Nada planejado para ${DOWL[wd].toLowerCase()}. <a href="#cronograma">Montar o cronograma</a></p>`}
       ${extras.map(extraHTML).join('')}
-      <button class="add" data-act="extra" data-date="${d}">+ Registrar estudo fora do plano</button>
+      <button class="add" data-act="extra" data-date="${esc(d)}">+ Registrar estudo fora do plano</button>
     </section>
     <section class="card">
       <div class="row between"><h2>Revisões pendentes</h2><span class="chip ${due.length ? 'warn' : 'ok'}">${due.length || 'nenhuma'}</span></div>
       <p class="muted small">Calculadas a partir do dia em que você estudou cada tópico: ${S.settings.reviewDays.map(n => n + (n === 1 ? ' dia' : ' dias')).join(', ')} depois.</p>
-      ${due.length ? due.slice(0, 12).map(t => { const s = subj(t.subjectId), n = nextReview(t); return `<div class="block" style="--c:${s.color}">
+      ${due.length ? due.slice(0, 12).map(t => { const s = subj(t.subjectId), n = nextReview(t); return `<div class="block" style="--c:${esc(s.color)}">
         <div class="info"><div class="t">${esc(t.title)}</div><div class="s">${esc(s.name)} · ${t.reviews.length + 1}ª revisão · ${n < d ? 'atrasada desde ' + fmt(n) : 'para hoje'}</div></div>
-        <button class="btn sm" data-act="reviewnow" data-id="${t.id}">Revisei</button></div>`; }).join('') + (due.length > 12 ? `<p class="muted small">E mais ${due.length - 12}. Veja em cada matéria.</p>` : '')
+        <button class="btn sm" data-act="reviewnow" data-id="${esc(t.id)}">Revisei</button></div>`; }).join('') + (due.length > 12 ? `<p class="muted small">E mais ${due.length - 12}. Veja em cada matéria.</p>` : '')
         : '<p class="muted">Tudo em dia por aqui.</p>'}
     </section>
   </div>
@@ -2545,7 +2573,7 @@ function viewMaterias() {
   <div class="row"><button class="btn" data-act="edital">Completar com o edital</button><button class="btn pri" data-act="newsubj">+ Nova matéria</button></div></div>
   <div class="grid g3">${subjects().map(s => {
     const p = progress(s.id);
-    return `<button class="card subj" style="--c:${s.color}" data-act="opensubj" data-id="${s.id}">
+    return `<button class="card subj" style="--c:${esc(s.color)}" data-act="opensubj" data-id="${esc(s.id)}">
       <h3 style="margin-bottom:4px">${esc(s.name)}</h3>
       <p class="muted small">${p.total} tópico${p.total === 1 ? '' : 's'}${p.due ? ` · <span style="color:var(--warn)">${p.due} revisão${p.due > 1 ? 'ões' : ''} pendente${p.due > 1 ? 's' : ''}</span>` : ''}</p>
       <div class="row between small"><span>Estudados</span><b>${p.studied}/${p.total} · ${pct(p.studied, p.total)}%</b></div>${bar(pct(p.studied, p.total), s.color)}
@@ -2565,9 +2593,9 @@ function viewMateria(id) {
     (topicFilter === 'revisar' && nextReview(t) && nextReview(t) <= d));
   return storageBanner() + `
   <p><a href="#materias">‹ Matérias</a></p>
-  <div class="card" style="border-top:6px solid ${s.color};margin-bottom:16px">
+  <div class="card" style="border-top:6px solid ${esc(s.color)};margin-bottom:16px">
     <div class="row between"><h2>${esc(s.name)}</h2>
-      <div class="row"><button class="btn sm" data-act="editsubj" data-id="${s.id}">Editar</button><button class="btn sm danger" data-act="delsubj" data-id="${s.id}">Excluir</button></div></div>
+      <div class="row"><button class="btn sm" data-act="editsubj" data-id="${esc(s.id)}">Editar</button><button class="btn sm danger" data-act="delsubj" data-id="${esc(s.id)}">Excluir</button></div></div>
     ${edDefOf(s) ? `<p class="muted small" style="margin:4px 0 0">${edDefOf(s).note ? esc(edDefOf(s).note) : `Assuntos do ${EDITAL_NAME}. Marque a caixa de cada assunto que já estudou.`}</p>` : ''}
     <div class="grid g2" style="margin-top:10px;gap:10px 24px">
       <div><div class="row between small"><span>Estudados</span><b>${p.studied}/${p.total} · ${pct(p.studied, p.total)}%</b></div>${bar(pct(p.studied, p.total), s.color)}</div>
@@ -2575,9 +2603,9 @@ function viewMateria(id) {
     </div>
   </div>
   <div class="card">
-    <form class="row" id="quickTopic" style="margin-bottom:12px" data-id="${s.id}">
+    <form class="row" id="quickTopic" style="margin-bottom:12px" data-id="${esc(s.id)}">
       <input type="text" id="qt" name="qt" placeholder="Novo tópico e Enter" aria-label="Novo tópico" style="flex:1;min-width:200px">
-      <button class="btn pri">Adicionar</button><button type="button" class="btn" data-act="bulktopics" data-id="${s.id}">Colar vários</button>
+      <button class="btn pri">Adicionar</button><button type="button" class="btn" data-act="bulktopics" data-id="${esc(s.id)}">Colar vários</button>
     </form>
     <div class="row between" style="margin-bottom:6px"><div class="tabs" role="group" aria-label="Filtrar tópicos">${Object.entries(filters).map(([k, v]) =>
       `<button type="button" data-act="filter" data-f="${k}" aria-pressed="${topicFilter === k}">${v}</button>`).join('')}</div>
@@ -2593,12 +2621,12 @@ function viewMateria(id) {
         else if (t.studiedAt) meta.push('<span class="chip ok">ciclo de revisões completo</span>');
         const canMove = topicFilter === 'todos';
         return `<div class="topic ${t.studiedAt ? 'studied' : ''}">
-          <input type="checkbox" class="tick" data-act="study" data-id="${t.id}" ${t.studiedAt ? 'checked' : ''} aria-label="Estudado: ${esc(t.title)}">
+          <input type="checkbox" class="tick" data-act="study" data-id="${esc(t.id)}" ${t.studiedAt ? 'checked' : ''} aria-label="Estudado: ${esc(t.title)}">
           <div class="tt"><span>${esc(t.title)}</span>${meta.length ? `<div class="meta">${meta.join('')}</div>` : ''}</div>
-          <div class="rev" title="Revisões"><button data-act="revminus" data-id="${t.id}" aria-label="Remover última revisão" ${t.reviews.length ? '' : 'disabled'}>−</button><b>↻ ${t.reviews.length}</b><button data-act="revplus" data-id="${t.id}" aria-label="Registrar revisão hoje">+</button></div>
-          ${canMove ? `<button class="ic" data-act="up" data-id="${t.id}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="down" data-id="${t.id}" aria-label="Mover para baixo" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>` : ''}
-          <button class="ic" data-act="edittopic" data-id="${t.id}" aria-label="Editar tópico">✎</button>
-          <button class="ic" data-act="deltopic" data-id="${t.id}" aria-label="Excluir tópico">✕</button>
+          <div class="rev" title="Revisões"><button data-act="revminus" data-id="${esc(t.id)}" aria-label="Remover última revisão" ${t.reviews.length ? '' : 'disabled'}>−</button><b>↻ ${t.reviews.length}</b><button data-act="revplus" data-id="${esc(t.id)}" aria-label="Registrar revisão hoje">+</button></div>
+          ${canMove ? `<button class="ic" data-act="up" data-id="${esc(t.id)}" aria-label="Mover para cima" ${i === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="down" data-id="${esc(t.id)}" aria-label="Mover para baixo" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>` : ''}
+          <button class="ic" data-act="edittopic" data-id="${esc(t.id)}" aria-label="Editar tópico">✎</button>
+          <button class="ic" data-act="deltopic" data-id="${esc(t.id)}" aria-label="Excluir tópico">✕</button>
         </div>`;
       }).join('')}
   </div>`;
@@ -2627,7 +2655,7 @@ function viewAjustes() {
     <section class="card">
       <h2>Revisões</h2>
       <p class="muted">Depois de quantos dias do estudo cada revisão fica pendente.</p>
-      <form class="row" id="revForm"><input type="text" id="revDays" name="revDays" value="${S.settings.reviewDays.join(', ')}" aria-label="Dias das revisões" style="flex:1;min-width:160px"><button class="btn pri">Salvar</button></form>
+      <form class="row" id="revForm"><input type="text" id="revDays" name="revDays" value="${esc(S.settings.reviewDays.join(', '))}" aria-label="Dias das revisões" style="flex:1;min-width:160px"><button class="btn pri">Salvar</button></form>
       <p class="muted small" style="margin-top:8px">Exemplo: “1, 7, 30” cria revisões 1, 7 e 30 dias depois do estudo.</p>
     </section>
     <section class="card">
@@ -3016,7 +3044,7 @@ async function start(hotData) {
   render();
   if (Sync.ready) syncNow(); else if (!Sync.on) autoEdital();
   try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-  window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile } }; // usado nos testes
+  if (window.__APP_TEST__) window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile } }; // só nos testes (eles ligam window.__APP_TEST__ antes de carregar)
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => S);
