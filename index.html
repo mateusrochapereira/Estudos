@@ -262,6 +262,13 @@ button.rvrow:hover{background:var(--chip)}
 .rvtxt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.5}
 .rvinfo{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:14px 0 0;font-size:14px}
 .rvinfo dt{color:var(--soft)}.rvinfo dd{margin:0}
+.cimg{display:block;max-width:100%;height:auto;margin:10px auto;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+.cimg-miss{display:block;margin:8px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
+.prio{max-width:980px;margin:0 auto}.prio p{margin:6px 0}
+.prrow{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px 56px 56px;gap:4px 10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:14px}
+.prrow.head{font-weight:600;color:var(--soft);font-size:13px}.prrow .n{text-align:right;font-variant-numeric:tabular-nums}
+.prio details summary{cursor:pointer;margin:10px 0 4px;color:var(--soft)}
+@media(max-width:620px){.prrow{grid-template-columns:minmax(0,1fr) 70px 48px 44px}.prrow>.anki{display:none}}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
 </style>
 </head>
@@ -322,7 +329,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -410,6 +417,9 @@ function normalize(d) {
   out.revlog = out.revlog.filter(r => r.cardId).map(r => ({ ...r, rating: Math.min(4, Math.max(1, Math.round(+r.rating) || 1)), state: SRS_STATES.includes(r.state) ? r.state : 'new',
     ivl: Math.max(0, Math.round(+r.ivl) || 0), ms: Math.max(0, Math.round(+r.ms) || 0), at: typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)) ? new Date(Date.parse(r.at)).toISOString() : null }));
   if (out.settings.srs !== undefined) { const v = cleanSrsCfg(out.settings.srs); if (v) out.settings.srs = v; else delete out.settings.srs; }
+  // revisão priorizada (1.11.0): só nos formatos esperados
+  if (out.settings.srsPrio !== undefined) { const v = cleanPrio(out.settings.srsPrio); if (v) out.settings.srsPrio = v; else delete out.settings.srsPrio; }
+  out.cards.forEach(c => { if ('ankiPos' in c) { const v = Math.round(+c.ankiPos); if (c.ankiPos == null || !Number.isFinite(v)) delete c.ankiPos; else c.ankiPos = Math.max(0, v); } });
   // migração 1 → 2: sem dados de ciclo salvos, começa com o ciclo atual (19 ciclos e as marcações de hoje)
   if (from < 2 && !CYCLE_COLS.some(k => Array.isArray(d[k]) && d[k].length)) {
     Object.assign(out, cycleSeed(true));
@@ -2246,7 +2256,7 @@ function viewNota(id) {
     <button class="btn sm pri" data-act="noteanki" data-id="${esc(n.id)}">Mandar todos para o Anki</button></div>${cs.map(cardRow).join('')}</section>` : ''}`;
 }
 function cardRow(c) {
-  return `<div class="fc"><div class="f">${esc(c.front)}</div><div class="b">${esc(c.back)}${c.file ? `<div class="muted small">Do arquivo ${esc(c.file)}</div>` : ''}</div>
+  return `<div class="fc"><div class="f">${cardHtml(c.front)}</div><div class="b">${cardHtml(c.back)}${c.file ? `<div class="muted small">Do arquivo ${esc(c.file)}</div>` : ''}</div>
     <div class="acts">${c.exportedAt ? '<span class="chip ok" title="Já mandado para o Anki">Anki</span>' : '<span class="chip">novo</span>'}
     <button class="ic" data-act="editcard" data-id="${esc(c.id)}" aria-label="Editar flashcard">✎</button><button class="ic" data-act="delcard" data-id="${esc(c.id)}" aria-label="Excluir flashcard">✕</button></div></div>`;
 }
@@ -2353,7 +2363,148 @@ function ivlLabel(r) {
   if (v < 365) { const m = Math.round(v / 30 * 10) / 10; return `${String(m).replace('.', ',')} ${m === 1 ? 'mês' : 'meses'}`; }
   const y = Math.round(v / 365 * 10) / 10; return `${String(y).replace('.', ',')} ${y === 1 ? 'ano' : 'anos'}`;
 }
+/* ===================== revisão priorizada (1.11.0) ===================== */
+// settings.srsPrio[subjectId] = {on, newFirst, map: {assunto da questão: assunto do card}, anki: {assunto: [revisões, "De novo"]}, src, at}
+// O agendamento de cada card (o que veio do Anki) não muda. A prioridade só adianta e reordena o que entra na revisão do dia:
+//   peso do assunto = 60% erro nas questões (comparado à média da matéria) + 40% "De novo" nas revisões (Anki + app), com suavização;
+//   revisões de assuntos com peso acima de 1 vencem antes, em até 30% do intervalo;
+//   entre as revisões do dia, vem antes o card mais atrasado em relação ao próprio intervalo, vezes o peso do assunto;
+//   cards novos vêm antes das revisões, começando pelos assuntos de peso maior, na ordem do Anki.
+// Os pesos se recalculam sozinhos a cada questão resolvida e a cada card revisado.
+const PRIO_ANT = 0.3, PRIO_Q = 5, PRIO_A = 20;
+function cleanPrio(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', out = {};
+  for (const sid of Object.keys(v).slice(0, 50)) {
+    const p = v[sid];
+    if (!SAFE_ID.test(sid) || !p || typeof p !== 'object' || Array.isArray(p)) continue;
+    const map = {}, anki = {};
+    if (p.map && typeof p.map === 'object' && !Array.isArray(p.map)) for (const k of Object.keys(p.map).slice(0, 400)) { const t = str(p.map[k], 200); if (t) map[k.slice(0, 200)] = t; }
+    if (p.anki && typeof p.anki === 'object' && !Array.isArray(p.anki)) for (const k of Object.keys(p.anki).slice(0, 200)) {
+      const a = p.anki[k]; if (!Array.isArray(a)) continue;
+      const r = Math.max(0, Math.round(+a[0]) || 0), ag = Math.min(r, Math.max(0, Math.round(+a[1]) || 0)); anki[k.slice(0, 200)] = [r, ag];
+    }
+    out[sid] = { on: !!p.on, newFirst: p.newFirst !== false, map, anki, src: str(p.src, 100), at: typeof p.at === 'string' && ISO_DAY.test(p.at) ? p.at : null };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+const prioOf = sid => (S.settings.srsPrio && S.settings.srsPrio[sid]) || null;
+const prioOn = sid => { const p = prioOf(sid); return p && p.on ? p : null; };
+let prioMemo = { s: null, k: '', v: {} };
+// pesos de cada assunto de uma matéria (só para matérias com a revisão priorizada configurada)
+function prioStats(sid) {
+  const p = prioOf(sid); if (!p) return null;
+  const key = S.attempts.length + '|' + S.revlog.length + '|' + S.cards.length + '|' + JSON.stringify(p);
+  if (prioMemo.s !== S || prioMemo.k !== key) prioMemo = { s: S, k: key, v: {} };
+  if (prioMemo.v[sid]) return prioMemo.v[sid];
+  const map = p.map || {}, groups = new Set(), topicOf = new Map(), q = {}, a = {};
+  S.cards.forEach(c => { if (c.subjectId === sid && c.topicName) { groups.add(c.topicName); topicOf.set(c.id, c.topicName); } });
+  let tq = 0, te = 0;
+  for (const x of S.attempts) {
+    if (x.subjectId !== sid) continue;
+    const t = Math.max(0, +x.total || 0), e = Math.max(0, Math.min(t, t - (+x.right || 0)));
+    if (!t) continue;
+    tq += t; te += e;
+    const g = map[x.topicName] || x.topicName;
+    if (g && groups.has(g)) { const r = q[g] || (q[g] = [0, 0]); r[0] += t; r[1] += e; }
+  }
+  let tr = 0, ta = 0;
+  for (const [g, v] of Object.entries(p.anki || {})) { if (!groups.has(g)) continue; a[g] = [v[0], v[1]]; tr += v[0]; ta += v[1]; }
+  for (const r of S.revlog) {
+    if (r.subjectId !== sid || r.state !== 'review') continue;
+    const g = topicOf.get(r.cardId); if (!g) continue;
+    const x = a[g] || (a[g] = [0, 0]); x[0]++; tr++; if (r.rating === 1) { x[1]++; ta++; }
+  }
+  const p0 = tq ? te / tq : 0, ra = tr ? ta / tr : 0, W = {};
+  for (const g of groups) {
+    const [t, e] = q[g] || [0, 0], [r, ag] = a[g] || [0, 0];
+    const wq = p0 ? ((e + PRIO_Q * p0) / (t + PRIO_Q)) / p0 : 1, wa = ra ? ((ag + PRIO_A * ra) / (r + PRIO_A)) / ra : 1;
+    W[g] = Math.round(Math.min(2, Math.max(0.5, 0.6 * wq + 0.4 * wa)) * 100) / 100;
+  }
+  return (prioMemo.v[sid] = { W, q, a, p0, ra });
+}
+const prioW = c => { const st = prioOn(c.subjectId) && prioStats(c.subjectId); return st ? (st.W[c.topicName] ?? 1) : 1; };
+// dia em que a revisão entra na fila (o do Anki, adiantado nos assuntos com mais erro quando a prioridade está ligada)
+function revDue(c) {
+  const due = c.srs && c.srs.due; if (!due) return today();
+  const w = prioW(c); if (w <= 1) return due;
+  const back = Math.round((+c.srs.ivl || 0) * Math.min(PRIO_ANT, (w - 1) * 0.5));
+  return back > 0 ? addDays(due, -back) : due;
+}
+// imagens dos cards (vindas do Anki): o texto guarda [img:nome.jpg]; o arquivo fica no repositório de dados,
+// na pasta midia-anki ao lado do arquivo de dados, e é lido pela API do GitHub com a mesma chave da sincronização.
+// Depois da primeira vez, a imagem fica guardada neste navegador e aparece mesmo sem internet.
+const MEDIA_RX = /\[img:([A-Za-z0-9_-]{1,150}\.(?:jpe?g|png|gif|webp))\]/g, MEDIA_NAME = /^[A-Za-z0-9_-]{1,150}\.(?:jpe?g|png|gif|webp)$/;
+const cardHtml = v => esc(v).replace(MEDIA_RX, (m, n) => `<img class="cimg" data-media="${n}" alt="Imagem do card" loading="lazy">`);
+const cardPlain = v => String(v ?? '').replace(MEDIA_RX, ' (imagem) ');
+function imgType(b) {
+  if (b.length > 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
+  if (b.length > 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'image/gif';
+  if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+const Media = {
+  mem: new Map(), busy: new Map(),
+  dir() { const p = (Sync.cfg && Sync.cfg.path) || 'dados.json', i = p.lastIndexOf('/'); return (i >= 0 ? p.slice(0, i + 1) : '') + 'midia-anki/'; },
+  get(name) {
+    if (!MEDIA_NAME.test(name)) return Promise.resolve(null);
+    if (this.mem.has(name)) return Promise.resolve(this.mem.get(name));
+    if (this.busy.has(name)) return this.busy.get(name);
+    const job = (async () => {
+      if (Store.mode === 'indexeddb') { const v = await Store.get('midia:' + name); if (typeof v === 'string' && v.startsWith('data:image/')) return v; }
+      if (!Sync.ready) return null;
+      let res;
+      try { res = await fetch(GH + Sync.repoPath() + '/contents/' + (this.dir() + name).split('/').map(encodeURIComponent).join('/'), { headers: { Accept: 'application/vnd.github.raw+json', Authorization: 'Bearer ' + Sync.token } }); }
+      catch (e) { return null; }
+      if (!res || !res.ok) return null;
+      const b = new Uint8Array(await res.arrayBuffer()), type = imgType(b);
+      if (!type || b.length > 6e6) return null;
+      let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      const url = `data:${type};base64,${btoa(bin)}`;
+      if (Store.mode === 'indexeddb') Store.put('midia:' + name, url);
+      return url;
+    })().catch(() => null).then(v => { this.busy.delete(name); if (v) this.mem.set(name, v); return v; });
+    this.busy.set(name, job);
+    return job;
+  }
+};
+function hydrateMedia(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('img.cimg[data-media]:not([src])').forEach(img => {
+    const n = img.getAttribute('data-media');
+    img.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='); // espaço reservado enquanto carrega
+    img.classList.add('loading');
+    Media.get(n).then(u => {
+      if (!img.isConnected) return;
+      if (u) { img.src = u; img.classList.remove('loading'); return; }
+      const s = document.createElement('span'); s.className = 'cimg-miss muted small';
+      s.textContent = Sync.ready ? 'Não achei esta imagem do card no GitHub (' + n + ').' : 'Este card tem uma imagem. Ela aparece quando a sincronização com o GitHub está ligada neste aparelho.';
+      img.replaceWith(s);
+    });
+  });
+}
+function prioPanel(sid) {
+  const p = prioOf(sid), st = prioStats(sid), s = subj(sid);
+  if (!p || !st || !s) return '';
+  const q = deckQueues(sid), today_ = {};
+  [...q.nw, ...q.lrn, ...q.rev].forEach(c => { today_[c.topicName] = (today_[c.topicName] || 0) + 1; });
+  const rows = Object.keys(st.W).sort((a, b) => st.W[b] - st.W[a] || a.localeCompare(b, 'pt-BR'));
+  const row = g => { const [t, e] = st.q[g] || [0, 0], [r, ag] = st.a[g] || [0, 0];
+    return `<div class="prrow"><div>${esc(g)}</div><div class="n">${t ? `${e} de ${t}` : '—'}</div><div class="n anki">${r ? `${ag} de ${r}` : '—'}</div><div class="n"><b>${String(st.W[g].toFixed(2)).replace('.', ',')}</b></div><div class="n">${today_[g] || 0}</div></div>`; };
+  const head = '<div class="prrow head"><div>Assunto</div><div class="n">Erros nas questões</div><div class="n anki">De novo nas revisões</div><div class="n">Peso</div><div class="n">Hoje</div></div>';
+  return `<div class="sp"></div><section class="card prio" style="border-top:6px solid ${esc(s.color)}">
+    <div class="row between"><h3 style="margin:0">Revisão priorizada de ${esc(s.name)}</h3>
+      <button class="btn sm" data-act="rvprio" data-id="${esc(sid)}">${p.on ? 'Desligar a prioridade' : 'Ligar a prioridade'}</button></div>
+    ${p.on ? `<p class="muted small">Os cards mantêm o agendamento que vieram do Anki${p.src ? ` (${esc(p.src)})` : ''}. Por cima dele: primeiro os cards novos, começando pelos assuntos de peso maior; as revisões dos assuntos em que você mais erra vencem antes, em até 30% do intervalo; e, entre as revisões do dia, vem antes o card mais atrasado em relação ao intervalo dele, vezes o peso do assunto.</p>
+    <p class="muted small">Peso 1 é a média da matéria (${Math.round(st.p0 * 100)}% de erro nas questões). Ele junta o erro nas questões (60%) e os “De novo” nas revisões (40%) e se atualiza sozinho quando você resolve questões ou revisa cards.</p>`
+    : '<p class="muted small">Prioridade desligada: esta matéria segue só o agendamento, como no Anki.</p>'}
+    ${head}${rows.slice(0, 8).map(row).join('')}
+    ${rows.length > 8 ? `<details><summary>Ver os outros ${rows.length - 8} assuntos</summary>${rows.slice(8).map(row).join('')}</details>` : ''}
+  </section>`;
+}
 // filas de um baralho: novos (com limite do dia), aprendendo (vencem hoje) e revisões vencidas (com limite)
+// com a revisão priorizada ligada (1.11.0), a ordem e o vencimento seguem prioStats/revDue
 function deckQueues(sid, now = Date.now()) {
   if (sid === 'all') {
     const q = { nw: [], lrn: [], rev: [] };
@@ -2361,21 +2512,26 @@ function deckQueues(sid, now = Date.now()) {
     q.lrn.sort((a, b) => dueMs(a) - dueMs(b));
     return q;
   }
-  const cfg = srsCfg(), d = today(), eod = endOfToday();
+  const cfg = srsCfg(), d = today(), eod = endOfToday(), pr = prioOn(sid) ? prioStats(sid) : null;
+  const w = c => pr ? (pr.W[c.topicName] ?? 1) : 1;
   const cs = S.cards.filter(c => c.subjectId === sid && !isSusp(c));
   const logs = S.revlog.filter(r => r.date === d && r.subjectId === sid);
   const newDone = logs.filter(r => r.state === 'new').length, revDone = logs.filter(r => r.state === 'review').length;
-  const nw = cs.filter(c => cState(c) === 'new').sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+  const pos = c => c.ankiPos != null ? +c.ankiPos : Infinity;
+  const byCreated = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+  const nw = cs.filter(c => cState(c) === 'new').sort(pr ? (a, b) => (w(b) - w(a)) || (pos(a) - pos(b)) || byCreated(a, b) : byCreated)
     .slice(0, Math.max(0, cfg.newPerDay - newDone));
   const lrn = cs.filter(c => (cState(c) === 'learn' || cState(c) === 'relearn') && dueMs(c) <= eod).sort((a, b) => dueMs(a) - dueMs(b));
-  const rev = cs.filter(c => cState(c) === 'review' && c.srs.due <= d).sort((a, b) => a.srs.due.localeCompare(b.srs.due))
-    .slice(0, Math.max(0, cfg.revPerDay - revDone));
-  return { nw, lrn, rev };
+  let rev = cs.filter(c => cState(c) === 'review').map(c => [c, pr ? revDue(c) : c.srs.due]).filter(([, due]) => due <= d);
+  if (pr) rev = rev.map(([c, due]) => [c, w(c) * (Math.max(0, dayDiff(due, d)) + 1) / Math.max(1, +c.srs.ivl || 1)]).sort((a, b) => b[1] - a[1] || a[0].srs.due.localeCompare(b[0].srs.due));
+  else rev.sort((a, b) => a[1].localeCompare(b[1]));
+  return { nw, lrn, rev: rev.map(x => x[0]).slice(0, Math.max(0, cfg.revPerDay - revDone)) };
 }
 // próximo card da sessão: aprendizagem vencida, depois revisões, depois novos; no fim, aprendizagem que vence em até 20 min
+// (na revisão priorizada, os novos vêm antes das revisões)
 function nextStudyCard(sid, now = Date.now()) {
-  const q = deckQueues(sid, now);
-  return q.lrn.find(c => dueMs(c) <= now) || q.rev[0] || q.nw[0] || q.lrn.find(c => dueMs(c) <= now + 20 * MINUTE) || null;
+  const q = deckQueues(sid, now), p = sid !== 'all' && prioOn(sid), newFirst = !!(p && p.newFirst);
+  return q.lrn.find(c => dueMs(c) <= now) || (newFirst ? q.nw[0] || q.rev[0] : q.rev[0] || q.nw[0]) || q.lrn.find(c => dueMs(c) <= now + 20 * MINUTE) || null;
 }
 function answerCard(id, rating, ms = 0) {
   const c0 = S.cards.find(c => c.id === id); if (!c0) return;
@@ -2413,7 +2569,7 @@ function viewRvDecks() {
   const n = (v, cls) => `<span class="num ${v ? cls : 'zero'}">${v}</span>`;
   const cfg = srsCfg();
   // previsão dos próximos 7 dias (revisões que vencem em cada dia, sem limite)
-  const fc = [...Array(7)].map((_, i) => { const day = addDays(d, i); return { day, n: S.cards.filter(c => !isSusp(c) && cState(c) === 'review' && (i === 0 ? c.srs.due <= day : c.srs.due === day)).length }; });
+  const fc = [...Array(7)].map((_, i) => { const day = addDays(d, i); return { day, n: S.cards.filter(c => !isSusp(c) && cState(c) === 'review' && (i === 0 ? revDue(c) <= day : revDue(c) === day)).length }; });
   const mx = Math.max(1, ...fc.map(x => x.n));
   const r30 = S.revlog.filter(r => r.state === 'review' && r.date >= addDays(d, -29));
   return storageBanner() + `
@@ -2440,7 +2596,8 @@ function viewRvDecks() {
       <div><div class="stat">${S.cards.filter(c => cState(c) === 'review' && +c.srs.ivl >= 21).length}</div><div class="muted small">maduros (21 dias ou mais)</div></div>
       <div><div class="stat">${r30.length ? pct(r30.filter(r => r.rating > 1).length, r30.length) + '%' : '—'}</div><div class="muted small">de acerto nas revisões (30 dias)</div></div></div>
       <div class="row between" style="margin-top:14px"><span class="muted small">${cfg.newPerDay} novos e ${cfg.revPerDay} revisões por dia em cada baralho</span><button class="btn sm" data-act="rvopts">Opções</button></div></div>
-  </section>`}`;
+  </section>
+  ${subjects().filter(s => prioOf(s.id)).map(s => prioPanel(s.id)).join('')}`}`;
 }
 function viewEstudar(sid) {
   const deckName = sid === 'all' ? 'Todos os baralhos' : subj(sid) ? subj(sid).name : null;
@@ -2470,8 +2627,9 @@ function viewEstudar(sid) {
   const cfg = srsCfg();
   return head + `<section class="card rvcard" aria-live="polite">
     ${sid === 'all' ? `<div class="muted small" style="text-align:center">${esc(subjName(c.subjectId))}</div>` : ''}
-    <div class="rvq">${esc(c.front)}</div>
-    ${Rev.shown ? `<hr class="rvhr"><div class="rva" id="rvAnswer" tabindex="-1">${esc(c.back)}</div>` : ''}
+    ${c.topicName && prioOn(c.subjectId) ? `<div class="muted small" style="text-align:center">${esc(c.topicName)}</div>` : ''}
+    <div class="rvq">${cardHtml(c.front)}</div>
+    ${Rev.shown ? `<hr class="rvhr"><div class="rva" id="rvAnswer" tabindex="-1">${cardHtml(c.back)}</div>` : ''}
   </section>
   <div class="rvbar">${counts}
     ${Rev.shown ? `<div class="rvbtns">${RATINGS.map(([r, lbl]) => `<button class="btn rb${r}" data-act="rvrate" data-r="${r}"><span class="muted small">${esc(ivlLabel(srsNext(c, r, now, cfg)))}</span>${lbl}</button>`).join('')}</div>
@@ -2496,13 +2654,13 @@ function viewRvAdd() {
 }
 function viewRvPainel() {
   const qn = normName(Rev.q);
-  const list = S.cards.filter(c => (!Rev.fDeck || c.subjectId === Rev.fDeck) && (!Rev.fState || (Rev.fState === 'susp' ? isSusp(c) : !isSusp(c) && (Rev.fState === 'learn' ? ['learn', 'relearn'].includes(cState(c)) : Rev.fState === 'due' ? cState(c) === 'review' && c.srs.due <= today() : cState(c) === Rev.fState)))
+  const list = S.cards.filter(c => (!Rev.fDeck || c.subjectId === Rev.fDeck) && (!Rev.fState || (Rev.fState === 'susp' ? isSusp(c) : !isSusp(c) && (Rev.fState === 'learn' ? ['learn', 'relearn'].includes(cState(c)) : Rev.fState === 'due' ? cState(c) === 'review' && revDue(c) <= today() : cState(c) === Rev.fState)))
     && (!qn || normName(c.front + ' ' + c.back).includes(qn)))
     .sort((a, b) => subjName(a.subjectId).localeCompare(subjName(b.subjectId), 'pt-BR') || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
   const MAX = 300, sel = S.cards.find(c => c.id === Rev.sel);
   const st = [['', 'Todos'], ['new', 'Novos'], ['learn', 'Aprendendo'], ['review', 'Em revisão'], ['due', 'Vencidos hoje'], ['susp', 'Suspensos']];
   const info = c => { const s = c.srs || {}; return `<dl class="rvinfo">
-    <dt>Baralho</dt><dd>${esc(subjName(c.subjectId))}</dd><dt>Estado</dt><dd>${srsStateName(c)}</dd><dt>A revisar</dt><dd>${esc(srsDueText(c))}</dd>
+    <dt>Baralho</dt><dd>${esc(subjName(c.subjectId))}</dd>${c.topicName ? `<dt>Assunto</dt><dd>${esc(c.topicName)}</dd>` : ''}<dt>Estado</dt><dd>${srsStateName(c)}</dd><dt>A revisar</dt><dd>${esc(srsDueText(c))}${!isSusp(c) && cState(c) === 'review' && revDue(c) !== c.srs.due ? ` <span class="muted small">(adiantado para ${esc(fmt(revDue(c)))} pela prioridade)</span>` : ''}</dd>
     ${cState(c) !== 'new' ? `<dt>Intervalo</dt><dd>${pl(+s.ivl || 0, 'dia', 'dias')}</dd><dt>Facilidade</dt><dd>${Math.round((+s.ease || 2500) / 10)}%</dd>` : ''}
     <dt>Revisões</dt><dd>${+s.reps || 0}</dd><dt>Erros (lapsos)</dt><dd>${+s.lapses || 0}</dd>
     <dt>Criado em</dt><dd>${c.createdAt ? fmt(String(c.createdAt).slice(0, 10)) + '/' + String(c.createdAt).slice(0, 4) : '—'}</dd></dl>`; };
@@ -2517,9 +2675,9 @@ function viewRvPainel() {
     <section class="card rvlist"><p class="muted small" style="margin:0 0 6px">${pl(list.length, 'card', 'cards')}${list.length > MAX ? `, mostrando ${MAX}` : ''}</p>
       ${list.length ? `<div class="rvrow head"><div>Frente</div><div>Baralho</div><div>Estado</div><div>A revisar</div></div>
       ${list.slice(0, MAX).map(c => `<button class="rvrow ${c.id === Rev.sel ? 'sel' : ''} ${isSusp(c) ? 'susp' : ''}" data-act="rvsel" data-id="${esc(c.id)}" aria-pressed="${c.id === Rev.sel}">
-        <span>${esc(clip(c.front, 90))}</span><span>${esc(subjName(c.subjectId))}</span><span>${srsStateName(c)}</span><span>${esc(srsDueText(c))}</span></button>`).join('')}`
+        <span>${esc(clip(cardPlain(c.front), 90))}</span><span>${esc(subjName(c.subjectId))}</span><span>${srsStateName(c)}</span><span>${esc(srsDueText(c))}</span></button>`).join('')}`
       : '<p class="muted">Nenhum card com esses filtros.</p>'}</section>
-    <section class="card rvside">${sel ? `<h3>Frente</h3><div class="rvtxt">${esc(sel.front)}</div><h3 style="margin-top:14px">Verso</h3><div class="rvtxt">${esc(sel.back)}</div>
+    <section class="card rvside">${sel ? `<h3>Frente</h3><div class="rvtxt">${cardHtml(sel.front)}</div><h3 style="margin-top:14px">Verso</h3><div class="rvtxt">${cardHtml(sel.back)}</div>
       ${info(sel)}
       <div class="row" style="margin-top:12px"><button class="btn sm" data-act="rvedit" data-id="${esc(sel.id)}">Editar</button>
       <button class="btn sm" data-act="rvsusp" data-id="${esc(sel.id)}">${isSusp(sel) ? 'Reativar' : 'Suspender'}</button>
@@ -3073,6 +3231,7 @@ function render() {
   const keep = key === lastView && ae && ae.id && app.contains(ae) && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && /^(text|search|number)$/.test(ae.type)))
     ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, top: ae.scrollTop } : null;
   app.innerHTML = kind === 'nota' ? viewNota(id) : kind === 'materia' ? viewMateria(id) : kind === 'revisao' ? viewRevisao(id) : VIEWS[v]();
+  hydrateMedia(app);
   if (keep) { const el = document.getElementById(keep.id); if (el) { try { el.focus({ preventScroll: true }); if (keep.s != null && el.setSelectionRange) el.setSelectionRange(keep.s, keep.e); el.scrollTop = keep.top; } catch (e) {} } }
   if (key === lastView) window.scrollTo(0, y); else window.scrollTo(0, 0);
   if (v === 'ajustes' && Sync.on && versions && key === lastView) renderVersions();
@@ -3246,6 +3405,8 @@ document.addEventListener('click', e => {
     case 'rvoptsreset': closeDialog(); commit('Opções da revisão voltaram aos padrões', st => { delete st.settings.srs; }); break;
     case 'rvsusp': { const c0 = S.cards.find(c => c.id === id); if (!c0) break; const on = !isSusp(c0);
       commit(on ? 'Card suspenso: ele não aparece na revisão até você reativar' : 'Card reativado', st => { const c = st.cards.find(x => x.id === id); c.srs = { ...(cleanSrs(c.srs) || cleanSrs({ state: 'new' })), susp: on, mod: nowISO() }; }); break; }
+    case 'rvprio': { const p0 = prioOf(id); if (!p0) break;
+      commit(p0.on ? 'Prioridade desligada: a matéria segue só o agendamento' : 'Revisão priorizada ligada', st => { st.settings.srsPrio = { ...st.settings.srsPrio, [id]: { ...p0, on: !p0.on } }; }); break; }
     case 'rvforget': commit('O card voltou a ser novo', st => { const c = st.cards.find(x => x.id === id); c.srs = { ...cleanSrs({ state: 'new' }), mod: nowISO() }; }); break;
     case 'rvdel': { const c0 = S.cards.find(c => c.id === id); if (!c0) break;
       confirmBox('Excluir este card?', `“${clip(c0.front, 80)}” sai do baralho e da revisão.`, 'Excluir card', () => { if (Rev.sel === id) Rev.sel = null; commit('Card excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); }); break; }
@@ -3422,7 +3583,7 @@ async function start(hotData) {
   render();
   if (Sync.ready) syncNow(); else if (!Sync.on) autoEdital();
   try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-  if (window.__APP_TEST__) window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile }, srs: { srsNext, deckQueues, nextStudyCard, answerCard, ivlLabel, cleanSrs, Rev } }; // só nos testes (eles ligam window.__APP_TEST__ antes de carregar)
+  if (window.__APP_TEST__) window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile }, srs: { srsNext, deckQueues, nextStudyCard, answerCard, ivlLabel, cleanSrs, Rev, prioStats, revDue, cleanPrio, cardHtml, cardPlain, Media, hydrateMedia } }; // só nos testes (eles ligam window.__APP_TEST__ antes de carregar)
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => S);
