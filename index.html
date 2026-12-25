@@ -248,6 +248,16 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .rvq p,.rva p{margin:0 0 .85em}
 .rvq p:last-child,.rva p:last-child{margin-bottom:0}
 .cok{color:var(--ok)}.cno{color:var(--danger)}
+.fc-vermelho{color:light-dark(#c5221f,#ff8a80)}.fc-azul{color:light-dark(#1a73e8,#8ab4f8)}.fc-verde{color:light-dark(#188038,#81c995)}.fc-laranja{color:light-dark(#d56b00,#fcad70)}.fc-roxo{color:light-dark(#8e24aa,#d7aefb)}
+.fmk{background:light-dark(#fff176,#6b5d00);color:inherit;border-radius:3px;padding:0 2px}
+.rtebar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:6px}
+.rtb{border:1px solid var(--line);background:var(--card);border-radius:8px;min-width:36px;min-height:34px;padding:2px 8px;font-size:15px;display:inline-grid;place-items:center}
+.rtb:hover{border-color:var(--soft)}
+.rtb .sw{width:16px;height:16px;border-radius:50%;display:block}
+.rtb .mk{background:#fff176;color:#10223a;padding:0 3px;border-radius:3px;font-weight:600}
+.rtsep{width:1px;height:22px;background:var(--line);margin:0 4px}
+.rte{width:100%;font-size:16px;line-height:1.5;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+.rte:focus{outline:3px solid var(--acc);outline-offset:1px}
 .rvl{display:flex;gap:6px;flex-wrap:wrap}
 .rvul{display:inline-block;text-align:left;margin:0 auto .85em;padding-left:1.2em}
 .rvul li{margin:.15em 0;padding-left:.2em}
@@ -347,7 +357,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.11.5';
+const APP_VERSION = '1.12.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -775,7 +785,7 @@ function conflictLabel(c, st) {
   const sn = id => ((st.subjects.find(y => y.id === id) || {}).name || 'matéria');
   const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}`,
     cycleBlocks: `Ciclo · ${x.name}`, cycleItems: `Ciclo · ${x.name}`, cycleChecks: 'Ciclo · marcação', cycleHistory: `Ciclo nº ${x.number} concluído`,
-    notes: `Anotação “${x.title || 'sem título'}”`, cards: `Flashcard “${clip(x.front, 50)}”`, questions: `Questão “${clip(x.text, 50)}”`, attempts: 'Resposta de questão' }[c.col] || 'Item';
+    notes: `Anotação “${x.title || 'sem título'}”`, cards: `Flashcard “${clip(stripFmt(x.front), 50)}”`, questions: `Questão “${clip(x.text, 50)}”`, attempts: 'Resposta de questão' }[c.col] || 'Item';
   return `${what} · ${FIELD[c.field] || c.field}`;
 }
 function showVal(c, v, st) {
@@ -976,6 +986,7 @@ function confirmBox(title, text, okLabel, fn, danger = true) {
 form.addEventListener('submit', e => {
   e.preventDefault();
   if (!onSubmit) return closeDialog();
+  syncEditors(form); // editores com formatação: o texto com as marcas vai para o campo escondido
   const data = Object.fromEntries(new FormData(form));
   const fn = onSubmit;
   if (fn(data, form) !== false) closeDialog();
@@ -1578,7 +1589,7 @@ function noteLineCards(text) {
 const newCard = (st, subjectId, topicId, topicName, front, back, noteId = null) => ({
   id: uid('f'), subjectId, topicId: topicId || null, topicName: topicName || ((st.topics.find(t => t.id === topicId) || {}).title || ''),
   noteId, front: String(front).slice(0, 3000), back: String(back).slice(0, 6000), createdAt: nowISO(), exportedAt: null });
-const cardKey = (sid, front) => sid + '|' + normName(front);
+const cardKey = (sid, front) => sid + '|' + normName(stripFmt(front));
 function makeNoteCards(id) {
   flushNote();
   const n = noteById(id); if (!n) return;
@@ -1596,8 +1607,8 @@ function dlgCard(c) {
   openDialog(`<h3>${isNew ? 'Novo flashcard' : 'Editar flashcard'}</h3>
     <div class="field"><label for="k-s">Matéria</label><select id="k-s" name="subjectId" data-topicsel="k-t" data-blank="— nenhum —">${subjChoice(sid)}</select></div>
     <div class="field"><label for="k-t">Tópico (opcional)</label><select id="k-t" name="topicId">${topicOptions(sid, c ? c.topicId : '', '— nenhum —')}</select></div>
-    <div class="field"><label for="k-f">Frente (pergunta)</label><textarea id="k-f" name="front" required style="min-height:80px" autofocus>${esc(c ? c.front : '')}</textarea></div>
-    <div class="field"><label for="k-b">Verso (resposta)</label><textarea id="k-b" name="back" required style="min-height:100px">${esc(c ? c.back : '')}</textarea></div>
+    ${rteField('k-f', 'front', 'Frente (pergunta)', c ? c.front : '', 80, true)}
+    ${rteField('k-b', 'back', 'Verso (resposta)', c ? c.back : '', 110)}
     ${c && c.exportedAt ? '<p class="muted small">Este card já foi baixado para o Anki. Mudar aqui não muda lá: baixe de novo e o Anki atualiza o card com a mesma frente.</p>' : ''}
     <div class="dlgacts"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar card' : 'Salvar'}</button></div>`,
   d => {
@@ -1822,7 +1833,7 @@ let importDraft = '', importCtx = null;
 // frente, verso, baralho (Baralho::Matéria) e etiquetas.
 function ankiText(list, deck) {
   const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
-  const f = s => q(esc(String(s ?? '')).replace(/\t/g, ' ').replace(/\r?\n/g, '<br>'));
+  const f = s => q(fmtAnki(s));
   const tag = s => normName(s).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const lines = ['#separator:tab', '#html:true', '#deck column:3', '#tags column:4'];
   for (const c of list) {
@@ -2207,7 +2218,7 @@ async function ankiSendCards(list, deck) {
   if (!model) throw new AnkiErr('model');
   const fields = await ankiCall('modelFieldNames', { modelName: model });
   if (!fields || fields.length < 2) throw new AnkiErr('model');
-  const f = s => esc(String(s ?? '')).replace(/\r?\n/g, '<br>');
+  const f = s => fmtAnki(s);
   const tag = s => normName(s).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const deckOf = c => `${deck}::${subjName(c.subjectId).replace(/::/g, ':')}`.replace(/["\t\r\n]/g, ' ');
   for (const d of new Set(list.map(deckOf))) await ankiCall('createDeck', { deck: d });
@@ -2461,13 +2472,113 @@ function revDue(c) {
 // imagens dos cards (vindas do Anki): o texto guarda [img:nome.jpg]; o arquivo fica no repositório de dados,
 // na pasta midia-anki ao lado do arquivo de dados, e é lido pela API do GitHub com a mesma chave da sincronização.
 // Depois da primeira vez, a imagem fica guardada neste navegador e aparece mesmo sem internet.
+// ---- formatação dos cards (1.12.0): negrito, itálico, sublinhado, cor e marca-texto ----
+// O texto do card continua texto: a formatação fica em marcas como [b]...[/b], [i], [u], [marca] e
+// [cor=vermelho]...[/cor]. Na tela, só essas marcas viram HTML, sempre com as mesmas tags e cores fixas,
+// então nada que esteja no card (ou num backup adulterado) vira código na página.
+const FMT_COLORS = { vermelho: '#d93025', azul: '#1a73e8', verde: '#188038', laranja: '#e8710a', roxo: '#8e24aa' };
+const FMT_MARK = '#fff176';
+const FMT_TAG_RX = /\[(\/?)(b|i|u|marca|cor)(?:=(vermelho|azul|verde|laranja|roxo))?\]/g;
+const stripFmt = v => String(v ?? '').replace(FMT_TAG_RX, '');
+// marcas de uma linha já escapada -> HTML; tudo o que abre na linha fecha no fim dela
+function fmtLine(h, mode = 'css') {
+  const open = (t, c) => t === 'cor' ? (mode === 'css' ? `<span class="fc-${c}">` : mode === 'editor' ? `<font color="${FMT_COLORS[c]}">` : `<span style="color:${FMT_COLORS[c]}">`)
+    : t === 'marca' ? (mode === 'css' ? '<mark class="fmk">' : `<span style="background-color:${FMT_MARK}">`) : `<${t}>`;
+  const close = t => t === 'cor' ? (mode === 'editor' ? '</font>' : '</span>') : t === 'marca' ? (mode === 'css' ? '</mark>' : '</span>') : `</${t}>`;
+  const stack = [];
+  let out = String(h).replace(FMT_TAG_RX, (m, sl, t, c) => {
+    if (!sl) { if (t === 'cor' && !c) return ''; if (t !== 'cor' && c) return ''; stack.push({ t, c }); return open(t, c); }
+    let i = -1; for (let k = stack.length - 1; k >= 0; k--) if (stack[k].t === t) { i = k; break; }
+    if (i < 0) return '';
+    const above = stack.splice(i);
+    above.shift();
+    stack.push(...above);
+    return above.slice().reverse().map(x => close(x.t)).join('') + close(t) + above.map(x => open(x.t, x.c)).join('');
+  });
+  while (stack.length) out += close(stack.pop().t);
+  return out;
+}
+const anyFmtLines = v => String(v ?? '').replace(/\r/g, '').split('\n');
+// para o Anki (exportar ou mandar direto): cores com estilo próprio, porque lá não existem as classes do app
+const fmtAnki = v => anyFmtLines(v).map(l => fmtLine(esc(l.replace(/\t/g, ' ')), 'anki')).join('<br>');
+// conteúdo inicial do editor
+function fmtToEditor(v) {
+  const t = String(v ?? '').replace(/\r/g, '').replace(/^[ \t]*[•·▪◦][ \t]*\n(?:[ \t]*\n)*/gm, '• ');
+  return t.split('\n').map(l => `<div>${fmtLine(esc(l), 'editor') || '<br>'}</div>`).join('');
+}
+function fmtColorName(v) {
+  const s = String(v || '').trim().toLowerCase(); let rgb = null, m;
+  if ((m = s.match(/^#([0-9a-f]{6})$/))) rgb = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+  else if ((m = s.match(/^#([0-9a-f]{3})$/))) rgb = [0, 1, 2].map(i => parseInt(m[1][i] + m[1][i], 16));
+  else if ((m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/))) rgb = [+m[1], +m[2], +m[3]];
+  if (!rgb) return FMT_COLORS[s] ? s : null;
+  let best = null, bd = Infinity;
+  for (const [n, hex] of Object.entries(FMT_COLORS)) { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); const d = Math.hypot(c[0] - rgb[0], c[1] - rgb[1], c[2] - rgb[2]); if (d < bd) { bd = d; best = n; } }
+  return bd < 110 ? best : null;
+}
+// editor -> texto com marcas (só texto, quebras de linha e as marcas; o resto do HTML é descartado)
+function editorToFmt(root) {
+  const runs = [], nl = () => runs.push('\n'), atNL = () => !runs.length || runs[runs.length - 1] === '\n';
+  const walk = (n, f) => {
+    if (n.nodeType === 3) { const t = n.nodeValue.replace(/\u00a0/g, ' ').replace(/\n/g, ' '); if (t) runs.push({ t, f }); return; }
+    if (n.nodeType !== 1) return;
+    const tag = n.tagName.toLowerCase();
+    if (tag === 'br') return nl();
+    if (/^(script|style|img|svg|iframe|object)$/.test(tag)) return;
+    const st = n.style || {}, g = { ...f };
+    if (tag === 'b' || tag === 'strong' || /^(bold|bolder|[6-9]00)$/.test(st.fontWeight || '')) g.b = 1;
+    if (tag === 'i' || tag === 'em' || st.fontStyle === 'italic') g.i = 1;
+    if (tag === 'u' || /underline/.test((st.textDecoration || '') + ' ' + (st.textDecorationLine || ''))) g.u = 1;
+    const cls = (n.className && typeof n.className === 'string') ? n.className : '';
+    const col = (n.getAttribute && n.getAttribute('color')) || st.color || ((cls.match(/\bfc-(vermelho|azul|verde|laranja|roxo)\b/) || [])[1]);
+    if (col) { const nm = fmtColorName(col); if (nm) g.cor = nm; }
+    const bg = st.backgroundColor || '';
+    if (tag === 'mark' || /\bfmk\b/.test(cls) || (bg && !/^(transparent|initial|inherit|rgba\(0, 0, 0, 0\))$/.test(bg))) g.marca = 1;
+    const block = /^(div|p|li|ul|ol|h[1-6]|blockquote|pre)$/.test(tag);
+    if (block && !atNL()) nl();
+    if (tag === 'li') runs.push({ t: '• ', f: {} });
+    for (const c of n.childNodes) walk(c, g);
+    if (block && !atNL()) nl();
+  };
+  for (const c of root.childNodes) walk(c, {});
+  const ORDER = ['b', 'i', 'u', 'cor', 'marca'];
+  const wrap = (t, f) => { let o = '', c = ''; for (const k of ORDER) if (f[k]) { o += k === 'cor' ? `[cor=${f.cor}]` : `[${k}]`; c = (k === 'cor' ? '[/cor]' : `[/${k}]`) + c; } return o + t + c; };
+  const lines = [[]];
+  for (const r of runs) { if (r === '\n') lines.push([]); else { const L = lines[lines.length - 1], p = L[L.length - 1]; if (p && JSON.stringify(p.f) === JSON.stringify(r.f)) p.t += r.t; else L.push({ t: r.t, f: r.f }); } }
+  return lines.map(L => L.map(r => wrap(r.t, r.f)).join('').replace(/\s+$/, '')).join('\n').replace(/\n+$/, '').replace(/^\n+/, '');
+}
+function rteField(id, name, label, value, minH = 90, autofocus = false) {
+  const bt = (cmd, html, title, v = '') => `<button type="button" class="rtb" data-act="rte" data-cmd="${cmd}"${v ? ` data-v="${v}"` : ''} title="${title}" aria-label="${title}">${html}</button>`;
+  return `<div class="field"><label id="${id}-l">${label}</label>
+    <div class="rtebar" role="toolbar" aria-label="Formatação: ${label}" data-ed="${id}">
+      ${bt('bold', '<b>N</b>', 'Negrito (Ctrl+B)')}${bt('italic', '<i>I</i>', 'Itálico (Ctrl+I)')}${bt('underline', '<u>S</u>', 'Sublinhado (Ctrl+U)')}
+      <span class="rtsep"></span>${Object.entries(FMT_COLORS).map(([n, hex]) => bt('cor', `<span class="sw" style="background:${hex}"></span>`, 'Cor ' + n, n)).join('')}
+      <span class="rtsep"></span>${bt('marca', '<span class="mk">ab</span>', 'Marca-texto')}${bt('lista', '•', 'Item de lista')}${bt('limpar', '⌫', 'Tirar a formatação do trecho escolhido')}
+    </div>
+    <div class="rte" id="${id}" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${id}-l" data-name="${name}" style="min-height:${minH}px"${autofocus ? ' autofocus' : ''}>${fmtToEditor(value)}</div>
+    <textarea name="${name}" id="${id}-v" hidden>${esc(value)}</textarea></div>`;
+}
+const syncEditors = f => f.querySelectorAll('.rte[data-name]').forEach(ed => { const ta = f.querySelector(`textarea[name="${ed.dataset.name}"]`); if (ta) ta.value = editorToFmt(ed); });
+function rteCmd(el) {
+  const bar = el.closest('.rtebar'), ed = bar && document.getElementById(bar.dataset.ed); if (!ed) return;
+  const sel = window.getSelection && window.getSelection();
+  if (document.activeElement !== ed) ed.focus();
+  if (sel && (!sel.rangeCount || !ed.contains(sel.anchorNode))) { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
+  const ex = (c, v) => { try { return document.execCommand(c, false, v); } catch (e) { return false; } };
+  const cmd = el.dataset.cmd;
+  if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') ex(cmd);
+  else if (cmd === 'cor' && FMT_COLORS[el.dataset.v]) { ex('styleWithCSS', false); ex('foreColor', FMT_COLORS[el.dataset.v]); }
+  else if (cmd === 'marca') { ex('styleWithCSS', true); if (!ex('hiliteColor', FMT_MARK)) ex('backColor', FMT_MARK); ex('styleWithCSS', false); }
+  else if (cmd === 'lista') ex('insertText', '• ');
+  else if (cmd === 'limpar') ex('removeFormat');
+}
 const MEDIA_RX = /\[img:([A-Za-z0-9_-]{1,150}\.(?:jpe?g|png|gif|webp))\]/g, MEDIA_NAME = /^[A-Za-z0-9_-]{1,150}\.(?:jpe?g|png|gif|webp)$/;
-const cardHtml = v => esc(v).replace(MEDIA_RX, (m, n) => `<img class="cimg" data-media="${n}" alt="Imagem do card" loading="lazy">`);
+const cardHtml = v => anyFmtLines(v).map(l => fmtLine(esc(l).replace(MEDIA_RX, (m, n) => `<img class="cimg" data-media="${n}" alt="Imagem do card" loading="lazy">`))).join('\n');
 // tela de estudar (1.11.2): parágrafos de verdade e o gabarito em destaque, como os cards do Anki dele
 function cardRich(v) {
   const hl = t => t.replace(/^(Gabarito:?)/i, '<b>$1</b>')
     .replace(/\b(CERT[OA]S?|CORRET[OA]S?|VERDADEIR[OA]S?)\b/g, '<b class="cok">$1</b>').replace(/\b(ERRAD[OA]S?|INCORRET[OA]S?|FALS[OA]S?)\b/g, '<b class="cno">$1</b>');
-  const line = l => l.split(/(\[img:[^\]\n]*\])/).map((part, i) => i % 2 ? cardHtml(part) : hl(esc(part))).join(''); // imagem fica fora do destaque
+  const line = l => fmtLine(l.split(/(\[img:[^\]\n]*\])/).map((part, i) => i % 2 ? cardHtml(part) : hl(esc(part))).join('')); // imagem fica fora do destaque; depois, a formatação do card
   // 1.11.3: o "•" que o Anki exportou numa linha sozinha volta a ficar junto do item, e os itens viram uma lista de verdade
   const t = String(v ?? '').replace(/\r/g, '').replace(/^[ \t]*[•·▪◦][ \t]*\n(?:[ \t]*\n)*/gm, '• ').trim();
   const out = []; let list = [];
@@ -2485,7 +2596,7 @@ function cardRich(v) {
   flush();
   return out.join('');
 }
-const cardPlain = v => String(v ?? '').replace(MEDIA_RX, ' (imagem) ');
+const cardPlain = v => stripFmt(v).replace(MEDIA_RX, ' (imagem) ');
 function imgType(b) {
   if (b.length > 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
   if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
@@ -2703,8 +2814,8 @@ function viewRvAdd() {
   <div class="sp"></div>
   <form class="card" id="rvAddForm" style="max-width:900px">
     <div class="field"><label for="rv-s">Baralho</label><select id="rv-s" name="subjectId">${subjChoice(sid)}</select></div>
-    <div class="field"><label for="rv-f">Frente</label><textarea id="rv-f" name="front" style="min-height:90px" required></textarea></div>
-    <div class="field"><label for="rv-b">Verso</label><textarea id="rv-b" name="back" style="min-height:110px" required></textarea></div>
+    ${rteField('rv-f', 'front', 'Frente', '', 90)}
+    ${rteField('rv-b', 'back', 'Verso', '', 110)}
     <div class="row between"><span class="muted small">Ctrl+Enter também adiciona.</span><button class="btn pri">Adicionar</button></div>
   </form>
   ${recent.length ? `<div class="sp"></div><section class="card" style="max-width:900px"><h3>Últimos adicionados</h3>${recent.map(cardRow).join('')}</section>` : ''}`;
@@ -2712,7 +2823,7 @@ function viewRvAdd() {
 function viewRvPainel() {
   const qn = normName(Rev.q);
   const list = S.cards.filter(c => (!Rev.fDeck || c.subjectId === Rev.fDeck) && (!Rev.fState || (Rev.fState === 'susp' ? isSusp(c) : !isSusp(c) && (Rev.fState === 'learn' ? ['learn', 'relearn'].includes(cState(c)) : Rev.fState === 'due' ? cState(c) === 'review' && revDue(c) <= today() : cState(c) === Rev.fState)))
-    && (!qn || normName(c.front + ' ' + c.back).includes(qn)))
+    && (!qn || normName(stripFmt(c.front + ' ' + c.back)).includes(qn)))
     .sort((a, b) => subjName(a.subjectId).localeCompare(subjName(b.subjectId), 'pt-BR') || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
   const MAX = 300, sel = S.cards.find(c => c.id === Rev.sel);
   const st = [['', 'Todos'], ['new', 'Novos'], ['learn', 'Aprendendo'], ['review', 'Em revisão'], ['due', 'Vencidos hoje'], ['susp', 'Suspensos']];
@@ -2772,6 +2883,7 @@ function rvShowAnswer() {
   if (a && a.getBoundingClientRect && a.scrollIntoView) { const r = a.getBoundingClientRect(); if (r.top > window.innerHeight * 0.55) a.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
 }
 function addCardFromForm(f) {
+  syncEditors(f);
   const d = Object.fromEntries(new FormData(f));
   const front = String(d.front || '').trim(), back = String(d.back || '').trim();
   if (!front || !back) { toast('Preencha a frente e o verso'); return; }
@@ -3457,6 +3569,7 @@ document.addEventListener('click', e => {
     case 'ankisend': ankiSendNow(); break;
     case 'importback': dlgImport(importDraft, importCtx); break;
     case 'newcard': dlgCard(); break;
+    case 'rte': rteCmd(el); break;
     case 'rvstudy': Rev.cardId = null; Rev.deck = null; location.hash = 'revisao-estudar-' + id; break;
     case 'rvshow': rvShowAnswer(); break;
     case 'rvrate': if (Rev.cardId && Rev.shown) { const cid = Rev.cardId, ms = Date.now() - Rev.t0; answerCard(cid, +el.dataset.r, ms); Rev.last = cid; Rev.lastMs = ms; render(); } break;
@@ -3473,7 +3586,7 @@ document.addEventListener('click', e => {
       commit(p0.on ? 'Prioridade desligada: a matéria segue só o agendamento' : 'Revisão priorizada ligada', st => { st.settings.srsPrio = { ...st.settings.srsPrio, [id]: { ...p0, on: !p0.on } }; }); break; }
     case 'rvforget': commit('O card voltou a ser novo', st => { const c = st.cards.find(x => x.id === id); c.srs = { ...cleanSrs({ state: 'new' }), mod: nowISO() }; }); break;
     case 'rvdel': { const c0 = S.cards.find(c => c.id === id); if (!c0) break;
-      confirmBox('Excluir este card?', `“${clip(c0.front, 80)}” sai do baralho e da revisão.`, 'Excluir card', () => { if (Rev.sel === id) Rev.sel = null; commit('Card excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); }); break; }
+      confirmBox('Excluir este card?', `“${clip(cardPlain(c0.front), 80)}” sai do baralho e da revisão.`, 'Excluir card', () => { if (Rev.sel === id) Rev.sel = null; commit('Card excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); }); break; }
     case 'editcard': dlgCard(S.cards.find(c => c.id === id)); break;
     case 'delcard': commit('Flashcard excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); break;
     case 'anki': dlgAnki(); break;
@@ -3615,7 +3728,7 @@ document.addEventListener('keydown', e => { // atalhos da revisão (como no Anki
   const ae = document.activeElement;
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ae && ae.closest && ae.closest('#rvAddForm')) { e.preventDefault(); addCardFromForm($('#rvAddForm')); return; }
   const [v, sub] = currentView();
-  if (v !== 'revisao' || !String(sub || '').startsWith('estudar-') || !Rev.cardId || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
+  if (v !== 'revisao' || !String(sub || '').startsWith('estudar-') || !Rev.cardId || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable) return;
   if (!Rev.shown) {
     if (e.key === ' ' || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A') || (e.key === 'Enter' && ae.id === 'rvShowBtn')) { e.preventDefault(); rvShowAnswer(); }
     return;
@@ -3624,8 +3737,14 @@ document.addEventListener('keydown', e => { // atalhos da revisão (como no Anki
   if (r) { e.preventDefault(); const cid = Rev.cardId, ms = Date.now() - Rev.t0; answerCard(cid, r, ms); Rev.last = cid; Rev.lastMs = ms; render(); }
 });
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !dlg.open) { e.preventDefault(); undo(); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable && !dlg.open) { e.preventDefault(); undo(); }
 });
+// editores com formatação: o botão não tira a seleção do texto; colar e arrastar entram só como texto
+document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.rtebar button')) e.preventDefault(); });
+document.addEventListener('paste', e => { const ed = e.target.closest && e.target.closest('.rte'); if (!ed) return; e.preventDefault();
+  const t = (e.clipboardData || window.clipboardData).getData('text/plain') || ''; try { document.execCommand('insertText', false, t); } catch (x) {} });
+document.addEventListener('drop', e => { const ed = e.target.closest && e.target.closest('.rte'); if (!ed) return; e.preventDefault();
+  const t = e.dataTransfer ? e.dataTransfer.getData('text/plain') : ''; if (t) { ed.focus(); try { document.execCommand('insertText', false, t); } catch (x) {} } });
 window.addEventListener('hashchange', render);
 window.addEventListener('online', () => { if (Sync.ready) syncNow(); });
 window.addEventListener('offline', () => { if (Sync.ready) setStatus('offline'); });
