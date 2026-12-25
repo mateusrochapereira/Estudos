@@ -150,6 +150,8 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
 .pchk[aria-pressed=true]{border-color:var(--ok);background:light-dark(#e9f7f0,#123326)}
 .pchk[aria-pressed=true] .bx{background:var(--ok);border-color:var(--ok);color:#fff}
 .cygrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start}
+.cycols{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.cycol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .cytop{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-bottom:16px}
 .cytop .nx{font-size:20px;font-weight:700;line-height:1.2;margin:6px 0 2px}
 .cyhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:10px}
@@ -329,7 +331,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.11.1';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -1141,9 +1143,8 @@ function backupBanner() {
 let cycleEdit = false;
 const normName = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const subjByName = n => S.subjects.find(s => normName(s.name) === normName(n));
-// 1.10.0: a revisão saiu do ciclo e virou a aba Revisão. Os blocos de revisão continuam guardados nos dados
-// (nada é apagado), mas não aparecem na tela nem contam nas etapas do ciclo.
-const cyBlocks = () => S.cycleBlocks.filter(b => b.kind !== 'revisao').sort((a, b) => a.order - b.order);
+// 1.11.1: os blocos de revisão voltaram ao ciclo (na 1.10.0 tinham saído da tela, mas ficaram guardados nos dados)
+const cyBlocks = () => [...S.cycleBlocks].sort((a, b) => a.order - b.order);
 const cyItemsOf = bid => S.cycleItems.filter(x => x.blockId === bid).sort((a, b) => a.order - b.order);
 const cyBlock = id => S.cycleBlocks.find(b => b.id === id);
 const cyItem = id => S.cycleItems.find(x => x.id === id);
@@ -1287,12 +1288,16 @@ function dlgCycleBlock(b) {
   const isNew = !b;
   openDialog(`<h3>${isNew ? 'Novo bloco' : 'Editar bloco'}</h3>
     <div class="field"><label for="cyb-n">Nome</label><input type="text" id="cyb-n" name="name" required maxlength="60" value="${esc(b ? b.name : `Bloco ${S.cycleBlocks.length + 1}`)}" autofocus></div>
+    <div class="field"><label>Tipo</label><div class="radios">
+      <label><input type="radio" name="kind" value="estudo" ${!b || b.kind === 'estudo' ? 'checked' : ''}> Estudo</label>
+      <label><input type="radio" name="kind" value="revisao" ${b && b.kind === 'revisao' ? 'checked' : ''}> Revisão</label></div></div>
     <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelblock" data-id="${esc(b.id)}" style="margin-right:auto">Excluir bloco</button>`}
       <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar bloco' : 'Salvar'}</button></div>`,
   d => {
     const name = String(d.name || '').trim(); if (!name) return false;
-    if (isNew) commit(`Ciclo: bloco “${name}” criado`, st => st.cycleBlocks.push({ id: uid('cb'), name, kind: 'estudo', order: Math.max(0, ...st.cycleBlocks.map(x => x.order)) + 1 }));
-    else commit(`Ciclo: bloco “${name}” atualizado`, st => Object.assign(st.cycleBlocks.find(x => x.id === b.id), { name }));
+    const kind = d.kind === 'revisao' ? 'revisao' : 'estudo';
+    if (isNew) commit(`Ciclo: bloco “${name}” criado`, st => st.cycleBlocks.push({ id: uid('cb'), name, kind, order: Math.max(0, ...st.cycleBlocks.map(x => x.order)) + 1 }));
+    else commit(`Ciclo: bloco “${name}” atualizado`, st => Object.assign(st.cycleBlocks.find(x => x.id === b.id), { name, kind }));
   });
 }
 function cyMove(col, id, dir) {
@@ -1322,14 +1327,15 @@ function viewCiclo() {
       <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} estudadas · meta ${hm(st.tMin)}</span>
       <button class="btn sm ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div></div>
     ${nextCard('Matéria seguinte', st.next, st.total ? 'Estudo completo' : 'Nada no ciclo')}
+    ${nextCard('Revisão seguinte', st.nextRev, st.hasRev ? 'Revisões completas' : 'Nenhum bloco de revisão')}
     <a class="card" href="#revisao" style="color:inherit;text-decoration:none"><div class="muted small">Revisão</div>
       ${(() => { const q = deckQueues('all'), n2 = q.nw.length + q.lrn.length + q.rev.length; return `<div class="nx">${n2 ? pl(n2, 'card para hoje', 'cards para hoje') : 'Nada para hoje'}</div><p class="muted small" style="margin:0">Abrir a aba Revisão</p>`; })()}</a>
   </section>`;
   if (!blocks.length) return storageBanner() + top + `<div class="card empty"><h2>Seu ciclo está vazio</h2>
-    <p class="muted">Crie os blocos e coloque as matérias, ou comece pelo modelo com os blocos de estudo.</p>
+    <p class="muted">Crie os blocos e coloque as matérias, ou comece pelo modelo com os blocos de estudo e de revisão.</p>
     <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="cyaddblock">Criar bloco</button><button class="btn" data-act="cymodel">Usar o modelo</button></div></div>`;
-  const nextIds = [st.next].filter(Boolean).map(x => x.id);
-  const blockCards = blocks.map((b, bi) => {
+  const nextIds = [st.next, st.nextRev].filter(Boolean).map(x => x.id);
+  const blockCards = blocks.map((b, bi) => ({ kind: b.kind === 'revisao' ? 'revisao' : 'estudo', html: (() => {
     const items = cyItemsOf(b.id);
     const parts = items.reduce((a, x) => a + cyParts(x).length, 0), dn = items.reduce((a, x) => a + cyParts(x).filter(p => cyCheck(x.id, p)).length, 0);
     return `<section class="card" aria-label="${esc(b.name)}">
@@ -1351,9 +1357,11 @@ function viewCiclo() {
         </div>`; }).join('') : '<p class="muted">Nenhuma matéria neste bloco.</p>'}
       ${cycleEdit ? `<button class="add" data-act="cyadditem" data-id="${esc(b.id)}">+ matéria</button>` : ''}
     </section>`;
-  }).join('');
+  })() }));
+  // 1.11.1: blocos de estudo numa coluna (1 em cima do 2) e blocos de revisão em outra, ao lado
+  const cols = ['estudo', 'revisao'].map(k => blockCards.filter(x => x.kind === k)).filter(c => c.length);
   const hist = [...S.cycleHistory].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.number - a.number);
-  return storageBanner() + top + `<div class="cygrid">${blockCards}</div>
+  return storageBanner() + top + `<div class="cygrid cycols">${cols.map(c => `<div class="cycol">${c.map(x => x.html).join('')}</div>`).join('')}</div>
   ${cycleEdit ? '<div class="sp"></div><button class="add" data-act="cyaddblock">+ bloco</button>' : ''}
   <div class="sp"></div>
   <section class="card"><h3>Ciclos concluídos</h3>
@@ -3375,8 +3383,7 @@ document.addEventListener('click', e => {
         commit(`Ciclo: bloco “${b.name}” excluído`, st => { const ids = new Set(st.cycleItems.filter(i => i.blockId === id).map(i => i.id));
           st.cycleBlocks = st.cycleBlocks.filter(x => x.id !== id); st.cycleItems = st.cycleItems.filter(i => !ids.has(i.id)); st.cycleChecks = st.cycleChecks.filter(c => !ids.has(c.itemId)); });
       }); break; }
-    case 'cymodel': commit('Ciclo criado a partir do modelo', st => { const m = cycleSeed(false, uid('m') + '-'), keep = new Set(m.cycleBlocks.filter(b => b.kind !== 'revisao').map(b => b.id));
-      st.cycleBlocks.push(...m.cycleBlocks.filter(b => keep.has(b.id))); st.cycleItems.push(...m.cycleItems.filter(x => keep.has(x.blockId))); }); break;
+    case 'cymodel': commit('Ciclo criado a partir do modelo', st => { const m = cycleSeed(false, uid('m') + '-'); st.cycleBlocks.push(...m.cycleBlocks); st.cycleItems.push(...m.cycleItems); }); break;
     case 'newnote': dlgNote(); break;
     case 'editnote': dlgNote(noteById(id)); break;
     case 'delnote': { const n = noteById(id); if (!n) break; flushNote();
