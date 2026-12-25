@@ -347,7 +347,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.11.3';
+const APP_VERSION = '1.11.4';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -2389,14 +2389,16 @@ function ivlLabel(r) {
   const y = Math.round(v / 365 * 10) / 10; return `${String(y).replace('.', ',')} ${y === 1 ? 'ano' : 'anos'}`;
 }
 /* ===================== revisão priorizada (1.11.0) ===================== */
-// settings.srsPrio[subjectId] = {on, newFirst, map: {assunto da questão: assunto do card}, anki: {assunto: [revisões, "De novo"]}, src, at}
+// settings.srsPrio[subjectId] = {on, newFirst (não usado desde a 1.11.4), map: {assunto da questão: assunto do card}, anki: {assunto: [revisões, "De novo"]}, src, at}
 // O agendamento de cada card (o que veio do Anki) não muda. A prioridade só adianta e reordena o que entra na revisão do dia:
 //   peso do assunto = 60% erro nas questões (comparado à média da matéria) + 40% "De novo" nas revisões (Anki + app), com suavização;
 //   revisões de assuntos com peso acima de 1 vencem antes, em até 30% do intervalo;
 //   entre as revisões do dia, vem antes o card mais atrasado em relação ao próprio intervalo, vezes o peso do assunto;
-//   cards novos vêm antes das revisões, começando pelos assuntos de peso maior, na ordem do Anki.
+//   cards novos começam pelos assuntos de peso maior, na ordem do Anki.
+// Mistura do dia (1.11.4): o limite de revisões vira o total do dia (novos + revisões). Os novos ocupam a sobra que as
+// revisões vencidas deixam, com no mínimo PRIO_MIN_NEW e no máximo o limite de novos, e entram intercalados com as revisões.
 // Os pesos se recalculam sozinhos a cada questão resolvida e a cada card revisado.
-const PRIO_ANT = 0.3, PRIO_Q = 5, PRIO_A = 20;
+const PRIO_ANT = 0.3, PRIO_Q = 5, PRIO_A = 20, PRIO_MIN_NEW = 10;
 function cleanPrio(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', out = {};
@@ -2543,7 +2545,7 @@ function prioPanel(sid) {
   return `<div class="sp"></div><section class="card prio" style="border-top:6px solid ${esc(s.color)}">
     <div class="row between"><h3 style="margin:0">Revisão priorizada de ${esc(s.name)}</h3>
       <button class="btn sm" data-act="rvprio" data-id="${esc(sid)}">${p.on ? 'Desligar a prioridade' : 'Ligar a prioridade'}</button></div>
-    ${p.on ? `<p class="muted small">Os cards mantêm o agendamento que vieram do Anki${p.src ? ` (${esc(p.src)})` : ''}. Por cima dele: primeiro os cards novos, começando pelos assuntos de peso maior; as revisões dos assuntos em que você mais erra vencem antes, em até 30% do intervalo; e, entre as revisões do dia, vem antes o card mais atrasado em relação ao intervalo dele, vezes o peso do assunto.</p>
+    ${p.on ? `<p class="muted small">Os cards mantêm o agendamento que vieram do Anki${p.src ? ` (${esc(p.src)})` : ''}. Por cima dele: o dia tem no máximo ${srsCfg().revPerDay} cards, somando novos e revisões; os novos ocupam o que sobra das revisões vencidas (no mínimo ${Math.min(PRIO_MIN_NEW, srsCfg().newPerDay)} e no máximo ${srsCfg().newPerDay}), entram misturados com as revisões e começam pelos assuntos de peso maior; as revisões dos assuntos em que você mais erra vencem antes, em até 30% do intervalo; e, entre as revisões do dia, vem antes o card mais atrasado em relação ao intervalo dele, vezes o peso do assunto.</p>
     <p class="muted small">Peso 1 é a média da matéria (${Math.round(st.p0 * 100)}% de erro nas questões). Ele junta o erro nas questões (60%) e os “De novo” nas revisões (40%) e se atualiza sozinho quando você resolve questões ou revisa cards.</p>`
     : '<p class="muted small">Prioridade desligada: esta matéria segue só o agendamento, como no Anki.</p>'}
     ${head}${rows.slice(0, 8).map(row).join('')}
@@ -2554,8 +2556,8 @@ function prioPanel(sid) {
 // com a revisão priorizada ligada (1.11.0), a ordem e o vencimento seguem prioStats/revDue
 function deckQueues(sid, now = Date.now()) {
   if (sid === 'all') {
-    const q = { nw: [], lrn: [], rev: [] };
-    for (const s of subjects()) { const x = deckQueues(s.id, now); q.nw.push(...x.nw); q.lrn.push(...x.lrn); q.rev.push(...x.rev); }
+    const q = { nw: [], lrn: [], rev: [], newDone: 0, revDone: 0, mix: false };
+    for (const s of subjects()) { const x = deckQueues(s.id, now); q.nw.push(...x.nw); q.lrn.push(...x.lrn); q.rev.push(...x.rev); q.newDone += x.newDone; q.revDone += x.revDone; q.mix = q.mix || x.mix; }
     q.lrn.sort((a, b) => dueMs(a) - dueMs(b));
     return q;
   }
@@ -2566,19 +2568,29 @@ function deckQueues(sid, now = Date.now()) {
   const newDone = logs.filter(r => r.state === 'new').length, revDone = logs.filter(r => r.state === 'review').length;
   const pos = c => c.ankiPos != null ? +c.ankiPos : Infinity;
   const byCreated = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
-  const nw = cs.filter(c => cState(c) === 'new').sort(pr ? (a, b) => (w(b) - w(a)) || (pos(a) - pos(b)) || byCreated(a, b) : byCreated)
-    .slice(0, Math.max(0, cfg.newPerDay - newDone));
+  let nw = cs.filter(c => cState(c) === 'new').sort(pr ? (a, b) => (w(b) - w(a)) || (pos(a) - pos(b)) || byCreated(a, b) : byCreated);
   const lrn = cs.filter(c => (cState(c) === 'learn' || cState(c) === 'relearn') && dueMs(c) <= eod).sort((a, b) => dueMs(a) - dueMs(b));
   let rev = cs.filter(c => cState(c) === 'review').map(c => [c, pr ? revDue(c) : c.srs.due]).filter(([, due]) => due <= d);
   if (pr) rev = rev.map(([c, due]) => [c, w(c) * (Math.max(0, dayDiff(due, d)) + 1) / Math.max(1, +c.srs.ivl || 1)]).sort((a, b) => b[1] - a[1] || a[0].srs.due.localeCompare(b[0].srs.due));
   else rev.sort((a, b) => a[1].localeCompare(b[1]));
-  return { nw, lrn, rev: rev.map(x => x[0]).slice(0, Math.max(0, cfg.revPerDay - revDone)) };
+  rev = rev.map(x => x[0]);
+  if (!pr) return { nw: nw.slice(0, Math.max(0, cfg.newPerDay - newDone)), lrn, rev: rev.slice(0, Math.max(0, cfg.revPerDay - revDone)), newDone, revDone, mix: false };
+  // revisão priorizada: total do dia = limite de revisões; novos na sobra (entre PRIO_MIN_NEW e o limite de novos)
+  const total = cfg.revPerDay, room = Math.max(0, total - newDone - revDone);
+  const newCap = Math.min(cfg.newPerDay, Math.max(Math.min(PRIO_MIN_NEW, cfg.newPerDay), total - (rev.length + revDone)));
+  const newLeft = Math.max(0, Math.min(newCap - newDone, nw.length, room));
+  return { nw: nw.slice(0, newLeft), lrn, rev: rev.slice(0, Math.max(0, room - newLeft)), newDone, revDone, mix: true };
 }
 // próximo card da sessão: aprendizagem vencida, depois revisões, depois novos; no fim, aprendizagem que vence em até 20 min
-// (na revisão priorizada, os novos vêm antes das revisões)
+// (na revisão priorizada, novos e revisões se intercalam: vem o lado que está mais atrasado em relação ao plano do dia)
 function nextStudyCard(sid, now = Date.now()) {
-  const q = deckQueues(sid, now), p = sid !== 'all' && prioOn(sid), newFirst = !!(p && p.newFirst);
-  return q.lrn.find(c => dueMs(c) <= now) || (newFirst ? q.nw[0] || q.rev[0] : q.rev[0] || q.nw[0]) || q.lrn.find(c => dueMs(c) <= now + 20 * MINUTE) || null;
+  const q = deckQueues(sid, now);
+  let main = q.rev[0] || q.nw[0];
+  if (q.mix && q.nw.length && q.rev.length) {
+    const planNew = q.newDone + q.nw.length, planRev = q.revDone + q.rev.length;
+    main = q.newDone / planNew < q.revDone / planRev ? q.nw[0] : q.rev[0];
+  }
+  return q.lrn.find(c => dueMs(c) <= now) || main || q.lrn.find(c => dueMs(c) <= now + 20 * MINUTE) || null;
 }
 function answerCard(id, rating, ms = 0) {
   const c0 = S.cards.find(c => c.id === id); if (!c0) return;
