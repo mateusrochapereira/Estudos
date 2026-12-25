@@ -240,16 +240,29 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .fd{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%}
 .fd .fb2{flex:1;width:100%;max-width:38px;background:var(--chip);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}
 .fd .fb2 i{display:block;width:100%;background:var(--ok);border-radius:6px 6px 0 0}
-.rvcard{max-width:900px;margin:0 auto;min-height:260px;text-align:center;padding:28px clamp(16px,4vw,40px)}
-.rvq,.rva{white-space:pre-wrap;font-size:clamp(19px,2.2vw,24px);line-height:1.55;overflow-wrap:anywhere}
-.rvhr{border:0;border-top:1px solid var(--line);margin:22px 0}
-.rvbar{max-width:900px;margin:14px auto 0;text-align:center}
-.rvcounts{font-size:18px;font-weight:700;margin-bottom:10px;color:var(--soft)}
+.rvtop{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;margin:-6px 0 6px}
+.rvtop b{flex:1;text-align:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rvcard{max-width:1500px;margin:0 auto;padding:clamp(8px,2vw,28px) clamp(4px,3vw,48px) 150px;text-align:center}
+.rvsub{margin-bottom:10px}
+.rvq,.rva{font-size:clamp(18px,1.15vw + 11px,27px);line-height:1.6;overflow-wrap:anywhere}
+.rvq p,.rva p{margin:0 0 .85em}
+.rvq p:last-child,.rva p:last-child{margin-bottom:0}
+.cok{color:var(--ok)}.cno{color:var(--danger)}
+.rvhr{border:0;border-top:1px solid var(--line);margin:1.3em auto;max-width:1500px}
+.rvbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr auto;align-items:end;gap:6px 10px;padding:8px clamp(8px,2vw,24px) calc(8px + env(safe-area-inset-bottom))}
+.rvmid{display:flex;justify-content:center;min-width:0}
+.rvcounts{font-size:17px;font-weight:700;color:var(--soft);white-space:nowrap}
 .rvcounts .cur{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:3px}
-.rvshow{min-width:min(100%,260px);min-height:52px;font-size:17px}
-.rvbtns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.rvbtns .btn{display:flex;flex-direction:column;align-items:center;gap:0;min-height:58px;line-height:1.2}
+.rvshow{min-width:min(100%,240px);min-height:46px}
+.rvbtns{display:grid;grid-template-columns:repeat(4,minmax(0,110px));gap:8px;width:100%;justify-content:center}
+.rvb{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
+.rvb .btn{width:100%;min-height:42px;padding:6px 4px;font-size:15px}
+.rvivl{font-size:12px;color:var(--soft);white-space:nowrap}
 .rvbtns .rb1{color:var(--danger)}.rvbtns .rb3{color:var(--ok)}.rvbtns .rb4{color:var(--new)}
+.rvkeys{grid-column:1/-1;text-align:center;margin:0;font-size:12px}
+@media(hover:none),(max-width:720px){.rvkeys{display:none}}
+@media(max-width:620px){.rvbar{grid-template-columns:1fr 1fr;padding-top:6px}.rvmid{grid-column:1/-1;grid-row:1}.rvact{justify-self:start;min-height:32px}.rvact:last-of-type{justify-self:end}
+  .rvbtns{grid-template-columns:repeat(4,minmax(0,1fr))}.rvb .btn{min-height:48px}.rvshow{width:100%;min-height:52px}.rvcard{padding-bottom:190px}.rvq,.rva{text-align:left}}
 .rvpanel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:16px;align-items:start}
 @media(max-width:900px){.rvpanel{grid-template-columns:1fr}}
 .rvlist{max-height:75vh;overflow:auto;padding:10px 12px}
@@ -331,7 +344,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.11.1';
+const APP_VERSION = '1.11.2';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -1456,7 +1469,7 @@ const EDITAL = [
     '18. Lei nº 8.212/1991 (custeio)', '19. Lei nº 8.213/1991 (benefícios)', '20. Decreto nº 3.048/1999 (Regulamento da Previdência Social)',
     '21. Instrução Normativa PRES/INSS nº 128/2022',
     '22. O servidor público como agente de desenvolvimento social', '23. Saúde e qualidade de vida no serviço público'] },
-  { key: 'ingles', name: 'Inglês', alias: ['ingles', 'lingua inglesa'], topics: [], note: 'O último edital do INSS não cobrou inglês, então esta matéria não tem assuntos do edital. Adicione os seus abaixo.' },
+  // Inglês saiu na 1.11.2: o último edital do INSS não cobrou inglês, e você tirou a matéria
   { key: 'etica', name: 'Ética no Serviço Público', alias: ['etica no servico publico', 'etica'], topics: [
     '1. Código de Ética Profissional do Servidor Público Civil do Poder Executivo Federal (Decretos nº 1.171/1994 e nº 6.029/2007)'] }
 ];
@@ -2444,6 +2457,13 @@ function revDue(c) {
 // Depois da primeira vez, a imagem fica guardada neste navegador e aparece mesmo sem internet.
 const MEDIA_RX = /\[img:([A-Za-z0-9_-]{1,150}\.(?:jpe?g|png|gif|webp))\]/g, MEDIA_NAME = /^[A-Za-z0-9_-]{1,150}\.(?:jpe?g|png|gif|webp)$/;
 const cardHtml = v => esc(v).replace(MEDIA_RX, (m, n) => `<img class="cimg" data-media="${n}" alt="Imagem do card" loading="lazy">`);
+// tela de estudar (1.11.2): parágrafos de verdade e o gabarito em destaque, como os cards do Anki dele
+function cardRich(v) {
+  const hl = t => t.replace(/^(Gabarito:?)/i, '<b>$1</b>')
+    .replace(/\b(CERT[OA]S?|CORRET[OA]S?|VERDADEIR[OA]S?)\b/g, '<b class="cok">$1</b>').replace(/\b(ERRAD[OA]S?|INCORRET[OA]S?|FALS[OA]S?)\b/g, '<b class="cno">$1</b>');
+  const line = l => l.split(/(\[img:[^\]\n]*\])/).map((part, i) => i % 2 ? cardHtml(part) : hl(esc(part))).join(''); // imagem fica fora do destaque
+  return String(v ?? '').replace(/\r/g, '').trim().split(/\n\s*\n+/).map(par => `<p>${par.split('\n').map(line).join('<br>')}</p>`).join('');
+}
 const cardPlain = v => String(v ?? '').replace(MEDIA_RX, ' (imagem) ');
 function imgType(b) {
   if (b.length > 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
@@ -2633,16 +2653,19 @@ function viewEstudar(sid) {
   const st = cState(c), cur = st === 'new' ? 'nw' : st === 'review' ? 'rev' : 'lrn';
   const counts = `<div class="rvcounts" aria-label="Cards que faltam"><span class="cnew ${cur === 'nw' ? 'cur' : ''}" title="Novos">${q.nw.length}</span> + <span class="clrn ${cur === 'lrn' ? 'cur' : ''}" title="Aprendendo">${q.lrn.length}</span> + <span class="crev ${cur === 'rev' ? 'cur' : ''}" title="Para revisar">${q.rev.length}</span></div>`;
   const cfg = srsCfg();
-  return head + `<section class="card rvcard" aria-live="polite">
-    ${sid === 'all' ? `<div class="muted small" style="text-align:center">${esc(subjName(c.subjectId))}</div>` : ''}
-    ${c.topicName && prioOn(c.subjectId) ? `<div class="muted small" style="text-align:center">${esc(c.topicName)}</div>` : ''}
-    <div class="rvq">${cardHtml(c.front)}</div>
-    ${Rev.shown ? `<hr class="rvhr"><div class="rva" id="rvAnswer" tabindex="-1">${cardHtml(c.back)}</div>` : ''}
+  const ivls = RATINGS.map(([r]) => ivlLabel(srsNext(c, r, now, cfg)));
+  return `<div class="rvtop"><a href="#revisao">‹ Baralhos</a><b>${esc(deckName)}</b>${counts}</div>
+  <section class="rvcard" aria-live="polite">
+    ${sid === 'all' || (c.topicName && prioOn(c.subjectId)) ? `<div class="rvsub muted small">${[sid === 'all' ? esc(subjName(c.subjectId)) : '', c.topicName && prioOn(c.subjectId) ? esc(c.topicName) : ''].filter(Boolean).join(' · ')}</div>` : ''}
+    <div class="rvq">${cardRich(c.front)}</div>
+    ${Rev.shown ? `<hr class="rvhr" id="rvAnswerTop"><div class="rva" id="rvAnswer" tabindex="-1">${cardRich(c.back)}</div>` : ''}
   </section>
-  <div class="rvbar">${counts}
-    ${Rev.shown ? `<div class="rvbtns">${RATINGS.map(([r, lbl]) => `<button class="btn rb${r}" data-act="rvrate" data-r="${r}"><span class="muted small">${esc(ivlLabel(srsNext(c, r, now, cfg)))}</span>${lbl}</button>`).join('')}</div>
-      <p class="muted small" style="text-align:center;margin:6px 0 0">Atalhos: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil · Ctrl+Z desfaz</p>`
-    : `<button class="btn pri rvshow" data-act="rvshow" id="rvShowBtn">Mostrar resposta</button><p class="muted small" style="text-align:center;margin:6px 0 0">Atalho: espaço ou Enter</p>`}
+  <div class="rvbar">
+    <button class="btn sm rvact" data-act="rvedit" data-id="${esc(c.id)}">Editar</button>
+    <div class="rvmid">${Rev.shown ? `<div class="rvbtns">${RATINGS.map(([r, lbl], i) => `<div class="rvb"><span class="rvivl">${esc(ivls[i])}</span><button class="btn rb${r}" data-act="rvrate" data-r="${r}" aria-label="${lbl}, volta em ${esc(ivls[i])}">${lbl}</button></div>`).join('')}</div>`
+      : `<button class="btn pri rvshow" data-act="rvshow" id="rvShowBtn">Mostrar resposta</button>`}</div>
+    <button class="btn sm rvact" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>
+    <p class="rvkeys muted small">${Rev.shown ? 'Teclas: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil · Ctrl+Z desfaz' : 'Tecla: espaço ou Enter'}</p>
   </div>`;
 }
 function viewRvAdd() {
@@ -2714,6 +2737,13 @@ function dlgSrsOpts() {
     const nc = cleanSrsCfg({ ...c, newPerDay: d.newPerDay, revPerDay: d.revPerDay, steps: steps(d.steps), relearn: steps(d.relearn), gradIvl: d.gradIvl, easyIvl: d.easyIvl, ease0: +d.ease0 * 10, maxIvl: d.maxIvl });
     commit('Opções da revisão salvas', st => { st.settings.srs = nc; });
   });
+}
+// mostra o verso; se a pergunta for longa, desce até a resposta (como o Anki)
+function rvShowAnswer() {
+  Rev.shown = true; render();
+  const b = document.querySelector('.rvbtns .rb3'); if (b) b.focus({ preventScroll: true });
+  const a = document.getElementById('rvAnswerTop');
+  if (a && a.getBoundingClientRect && a.scrollIntoView) { const r = a.getBoundingClientRect(); if (r.top > window.innerHeight * 0.55) a.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
 }
 function addCardFromForm(f) {
   const d = Object.fromEntries(new FormData(f));
@@ -3402,7 +3432,7 @@ document.addEventListener('click', e => {
     case 'importback': dlgImport(importDraft, importCtx); break;
     case 'newcard': dlgCard(); break;
     case 'rvstudy': Rev.cardId = null; Rev.deck = null; location.hash = 'revisao-estudar-' + id; break;
-    case 'rvshow': Rev.shown = true; render(); { const b = document.querySelector('.rvbtns .rb3'); if (b) b.focus(); } break;
+    case 'rvshow': rvShowAnswer(); break;
     case 'rvrate': if (Rev.cardId && Rev.shown) { const cid = Rev.cardId; answerCard(cid, +el.dataset.r, Date.now() - Rev.t0); Rev.last = cid; } break;
     case 'rvadd': Rev.addDeck = id || ''; if (location.hash === '#revisao-adicionar') render(); else location.hash = 'revisao-adicionar'; break;
     case 'rvbrowse': Rev.fDeck = id || ''; Rev.sel = null; location.hash = 'revisao-painel'; break;
@@ -3560,7 +3590,7 @@ document.addEventListener('keydown', e => { // atalhos da revisão (como no Anki
   const [v, sub] = currentView();
   if (v !== 'revisao' || !String(sub || '').startsWith('estudar-') || !Rev.cardId || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
   if (!Rev.shown) {
-    if (e.key === ' ' || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A') || (e.key === 'Enter' && ae.id === 'rvShowBtn')) { e.preventDefault(); Rev.shown = true; render(); const b = document.querySelector('.rvbtns .rb3'); if (b) b.focus(); }
+    if (e.key === ' ' || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A') || (e.key === 'Enter' && ae.id === 'rvShowBtn')) { e.preventDefault(); rvShowAnswer(); }
     return;
   }
   const r = { '1': 1, '2': 2, '3': 3, '4': 4, ' ': 3 }[e.key] || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A' ? 3 : 0);
