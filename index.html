@@ -222,6 +222,46 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .fb{border-radius:12px;padding:12px 14px;margin:6px 0 10px}
 .fb.ok{background:light-dark(#e9f7f0,#123326);color:light-dark(#0f5c3c,#bdf0d6)}
 .fb.no{background:light-dark(#fdecea,#3a1715);color:light-dark(#8a1f1a,#ffc9c4)}
+/* revisão espaçada (1.10.0) */
+:root{--new:light-dark(#1f63d6,#79b8ff)}
+.rvtabs{justify-content:center}
+.cnew{color:var(--new)}.clrn{color:var(--danger)}.crev{color:var(--ok)}
+.rvdecks{max-width:980px;margin:0 auto}
+.dkrow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(64px,90px)) 86px;gap:6px 10px;align-items:center;padding:6px 8px;border-radius:10px}
+.dkrow:not(.head):hover{background:var(--chip)}
+.dkrow.head{font-weight:700;font-size:17px;border-bottom:1px solid var(--line);border-radius:0;padding-bottom:10px;margin-bottom:6px}
+.dkrow .num{font-size:19px;font-weight:600}.dkrow .num.zero{color:var(--soft);font-weight:400}
+.dkname{border:0;background:none;padding:6px 0;font-size:19px;font-weight:500;text-align:left;display:inline-flex;align-items:center;gap:10px;color:inherit}
+.dkname:hover{text-decoration:underline}
+@media(max-width:620px){.dkrow{grid-template-columns:minmax(0,1fr) repeat(3,40px)}.dkrow>div:last-child{display:none}.dkrow .num{font-size:16px}}
+.fcst{display:flex;gap:8px;align-items:flex-end;height:130px}
+.fd{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%}
+.fd .fb2{flex:1;width:100%;max-width:38px;background:var(--chip);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}
+.fd .fb2 i{display:block;width:100%;background:var(--ok);border-radius:6px 6px 0 0}
+.rvcard{max-width:900px;margin:0 auto;min-height:260px;text-align:center;padding:28px clamp(16px,4vw,40px)}
+.rvq,.rva{white-space:pre-wrap;font-size:clamp(19px,2.2vw,24px);line-height:1.55;overflow-wrap:anywhere}
+.rvhr{border:0;border-top:1px solid var(--line);margin:22px 0}
+.rvbar{max-width:900px;margin:14px auto 0;text-align:center}
+.rvcounts{font-size:18px;font-weight:700;margin-bottom:10px;color:var(--soft)}
+.rvcounts .cur{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:3px}
+.rvshow{min-width:min(100%,260px);min-height:52px;font-size:17px}
+.rvbtns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.rvbtns .btn{display:flex;flex-direction:column;align-items:center;gap:0;min-height:58px;line-height:1.2}
+.rvbtns .rb1{color:var(--danger)}.rvbtns .rb3{color:var(--ok)}.rvbtns .rb4{color:var(--new)}
+.rvpanel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.rvpanel{grid-template-columns:1fr}}
+.rvlist{max-height:75vh;overflow:auto;padding:10px 12px}
+.rvrow{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:4px 10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:7px 6px;font-size:14px;align-items:center}
+.rvrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rvrow.head{font-weight:700;color:var(--soft);font-size:13px;position:sticky;top:-10px;background:var(--card);z-index:1}
+button.rvrow:hover{background:var(--chip)}
+.rvrow.sel{background:light-dark(#dbe9ff,#1d3a63)}
+.rvrow.susp{background:light-dark(#fff4cc,#3a3112)}
+@media(max-width:620px){.rvrow{grid-template-columns:minmax(0,1fr) auto}.rvrow>:nth-child(2),.rvrow>:nth-child(3){display:none}}
+.rvside{position:sticky;top:12px}
+.rvtxt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.5}
+.rvinfo{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:14px 0 0;font-size:14px}
+.rvinfo dt{color:var(--soft)}.rvinfo dd{margin:0}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
 </style>
 </head>
@@ -235,6 +275,7 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
     <nav id="nav" aria-label="Seções">
       <a href="#ciclo" data-v="ciclo">Ciclo de estudo</a>
       <a href="#materias" data-v="materias">Matérias</a>
+      <a href="#revisao" data-v="revisao">Revisão</a>
       <a href="#hoje" data-v="hoje">Hoje</a>
       <a href="#cronograma" data-v="cronograma">Cronograma</a>
       <a href="#anotacoes" data-v="anotacoes">Anotações</a>
@@ -281,9 +322,9 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.10.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
-const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', ...CYCLE_COLS];
+const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
   app: 'app-estudos', version: SCHEMA,
   subjects: [],   // {id, name, color, order, createdAt}
@@ -301,8 +342,10 @@ const empty = () => ({
   notes: [],      // anotações de aula: {id, subjectId, topicId, title, date, text, createdAt, updatedAt, sentAt}
   cards: [],      // flashcards: {id, subjectId, topicId, topicName, noteId, front, back, createdAt, exportedAt}
   questions: [], // banco de questões (fase 3): {id, subjectId, topicId, topicName, type 'me'|'ce', text, options, answer, explanation, source, createdAt}
-  attempts: []    // respostas: {id, questionId, subjectId, subjectName, topicId, topicName, date, at, chosen, correct, total, right}
+  attempts: [],   // respostas: {id, questionId, subjectId, subjectName, topicId, topicName, date, at, chosen, correct, total, right}
                   // e lançamentos de questões feitas fora do app (fase 4): questionId null, total e right livres, source
+  // revisão espaçada (1.10.0): o agendamento fica em cards[].srs; cada resposta vai para revlog
+  revlog: []      // {id, cardId, subjectId, date, at, rating 1-4, state (antes da resposta), ivl (depois), ms}
 });
 // Ciclo atual do Mateus (dados iniciais da migração). Os ids são fixos para que dois
 // computadores que migrem ao mesmo tempo gerem exatamente os mesmos registros.
@@ -329,7 +372,7 @@ function cycleSeed(withChecks = true, prefix = '') {
   });
   return out;
 }
-const NUM_FIELDS = ['minutes', 'qMinutes', 'order', 'number', 'done', 'total', 'right'];
+const NUM_FIELDS = ['minutes', 'qMinutes', 'order', 'number', 'done', 'total', 'right', 'rating', 'ivl', 'ms'];
 function cleanItem(x) {
   for (const k of Object.keys(x)) {
     const v = x[k];
@@ -362,6 +405,11 @@ function normalize(d) {
   if (out.settings.claudeQN != null) { const q = Math.round(+out.settings.claudeQN); if (Number.isFinite(q) && q > 0 && q <= 100) out.settings.claudeQN = q; else delete out.settings.claudeQN; }
   if (out.settings.lastBackup != null && typeof out.settings.lastBackup !== 'string') out.settings.lastBackup = null;
   out.topics.forEach(t => { if (!Array.isArray(t.reviews)) t.reviews = []; if (t.studiedAt === undefined) t.studiedAt = null; });
+  // revisão espaçada (1.10.0): agendamento dos cards, respostas e opções só nos formatos esperados
+  out.cards.forEach(c => { if ('srs' in c) { const v = cleanSrs(c.srs); if (v) c.srs = v; else delete c.srs; } });
+  out.revlog = out.revlog.filter(r => r.cardId).map(r => ({ ...r, rating: Math.min(4, Math.max(1, Math.round(+r.rating) || 1)), state: SRS_STATES.includes(r.state) ? r.state : 'new',
+    ivl: Math.max(0, Math.round(+r.ivl) || 0), ms: Math.max(0, Math.round(+r.ms) || 0), at: typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)) ? new Date(Date.parse(r.at)).toISOString() : null }));
+  if (out.settings.srs !== undefined) { const v = cleanSrsCfg(out.settings.srs); if (v) out.settings.srs = v; else delete out.settings.srs; }
   // migração 1 → 2: sem dados de ciclo salvos, começa com o ciclo atual (19 ciclos e as marcações de hoje)
   if (from < 2 && !CYCLE_COLS.some(k => Array.isArray(d[k]) && d[k].length)) {
     Object.assign(out, cycleSeed(true));
@@ -437,6 +485,7 @@ const Store = {
 let S = empty();
 const undoStack = [];
 function commit(msg, fn, undoable = true) {
+  Rev.last = null;
   const before = JSON.stringify(S);
   fn(S);
   if (undoable) { undoStack.push(before); if (undoStack.length > 30) undoStack.shift(); }
@@ -455,6 +504,8 @@ function undo() {
   // as respostas dadas no modo de resolver também ficam (elas não passam pelo "Desfazer")
   const had = new Set(S.attempts.map(a => a.id));
   S.attempts.push(...cur.attempts.filter(a => a.questionId && !had.has(a.id)));
+  // desfazer a resposta de um card na revisão volta para esse mesmo card
+  if (Rev.last) { const c = S.cards.find(x => x.id === Rev.last); if (c) { Rev.cardId = c.id; Rev.cardMod = (c.srs && c.srs.mod) || null; Rev.shown = false; Rev.t0 = Date.now(); } Rev.last = null; }
   Store.save(S); touch('Desfaz a última mudança'); render(); toast('Desfeito');
 }
 
@@ -493,6 +544,7 @@ function mergeObj(b, l, r, onConflict) {
     else if (same(lv, bv)) v = rv;
     else if (f === 'reviews' && Array.isArray(lv) && Array.isArray(rv)) v = mergeCounts(Array.isArray(bv) ? bv : [], lv, rv);
     else if (f === 'order' || f === 'at') v = lv;
+    else if (f === 'srs' && lv && rv && typeof lv === 'object' && typeof rv === 'object') v = String(lv.mod || '') >= String(rv.mod || '') ? lv : rv; // card revisado nos dois computadores: fica a revisão mais recente
     else if (['lastBackup', 'updatedAt', 'sentAt', 'exportedAt'].includes(f)) v = String(lv || '') > String(rv || '') ? lv : rv;
     else { v = lv; onConflict(f, lv, rv); }
     if (v !== undefined) out[f] = v;
@@ -1079,7 +1131,9 @@ function backupBanner() {
 let cycleEdit = false;
 const normName = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const subjByName = n => S.subjects.find(s => normName(s.name) === normName(n));
-const cyBlocks = () => [...S.cycleBlocks].sort((a, b) => a.order - b.order);
+// 1.10.0: a revisão saiu do ciclo e virou a aba Revisão. Os blocos de revisão continuam guardados nos dados
+// (nada é apagado), mas não aparecem na tela nem contam nas etapas do ciclo.
+const cyBlocks = () => S.cycleBlocks.filter(b => b.kind !== 'revisao').sort((a, b) => a.order - b.order);
 const cyItemsOf = bid => S.cycleItems.filter(x => x.blockId === bid).sort((a, b) => a.order - b.order);
 const cyBlock = id => S.cycleBlocks.find(b => b.id === id);
 const cyItem = id => S.cycleItems.find(x => x.id === id);
@@ -1223,16 +1277,12 @@ function dlgCycleBlock(b) {
   const isNew = !b;
   openDialog(`<h3>${isNew ? 'Novo bloco' : 'Editar bloco'}</h3>
     <div class="field"><label for="cyb-n">Nome</label><input type="text" id="cyb-n" name="name" required maxlength="60" value="${esc(b ? b.name : `Bloco ${S.cycleBlocks.length + 1}`)}" autofocus></div>
-    <div class="field"><label>Tipo</label><div class="radios">
-      <label><input type="radio" name="kind" value="estudo" ${!b || b.kind === 'estudo' ? 'checked' : ''}> Estudo</label>
-      <label><input type="radio" name="kind" value="revisao" ${b && b.kind === 'revisao' ? 'checked' : ''}> Revisão</label></div></div>
     <div class="dlgacts">${isNew ? '' : `<button type="button" class="btn danger" data-act="cydelblock" data-id="${esc(b.id)}" style="margin-right:auto">Excluir bloco</button>`}
       <button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">${isNew ? 'Criar bloco' : 'Salvar'}</button></div>`,
   d => {
     const name = String(d.name || '').trim(); if (!name) return false;
-    const kind = d.kind === 'revisao' ? 'revisao' : 'estudo';
-    if (isNew) commit(`Ciclo: bloco “${name}” criado`, st => st.cycleBlocks.push({ id: uid('cb'), name, kind, order: Math.max(0, ...st.cycleBlocks.map(x => x.order)) + 1 }));
-    else commit(`Ciclo: bloco “${name}” atualizado`, st => Object.assign(st.cycleBlocks.find(x => x.id === b.id), { name, kind }));
+    if (isNew) commit(`Ciclo: bloco “${name}” criado`, st => st.cycleBlocks.push({ id: uid('cb'), name, kind: 'estudo', order: Math.max(0, ...st.cycleBlocks.map(x => x.order)) + 1 }));
+    else commit(`Ciclo: bloco “${name}” atualizado`, st => Object.assign(st.cycleBlocks.find(x => x.id === b.id), { name }));
   });
 }
 function cyMove(col, id, dir) {
@@ -1262,12 +1312,13 @@ function viewCiclo() {
       <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} estudadas · meta ${hm(st.tMin)}</span>
       <button class="btn sm ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div></div>
     ${nextCard('Matéria seguinte', st.next, st.total ? 'Estudo completo' : 'Nada no ciclo')}
-    ${nextCard('Revisão seguinte', st.nextRev, st.hasRev ? 'Revisões completas' : 'Nenhum bloco de revisão')}
+    <a class="card" href="#revisao" style="color:inherit;text-decoration:none"><div class="muted small">Revisão</div>
+      ${(() => { const q = deckQueues('all'), n2 = q.nw.length + q.lrn.length + q.rev.length; return `<div class="nx">${n2 ? pl(n2, 'card para hoje', 'cards para hoje') : 'Nada para hoje'}</div><p class="muted small" style="margin:0">Abrir a aba Revisão</p>`; })()}</a>
   </section>`;
   if (!blocks.length) return storageBanner() + top + `<div class="card empty"><h2>Seu ciclo está vazio</h2>
-    <p class="muted">Crie os blocos e coloque as matérias, ou comece pelo modelo com os blocos de estudo e de revisão.</p>
+    <p class="muted">Crie os blocos e coloque as matérias, ou comece pelo modelo com os blocos de estudo.</p>
     <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-act="cyaddblock">Criar bloco</button><button class="btn" data-act="cymodel">Usar o modelo</button></div></div>`;
-  const nextIds = [st.next, st.nextRev].filter(Boolean).map(x => x.id);
+  const nextIds = [st.next].filter(Boolean).map(x => x.id);
   const blockCards = blocks.map((b, bi) => {
     const items = cyItemsOf(b.id);
     const parts = items.reduce((a, x) => a + cyParts(x).length, 0), dn = items.reduce((a, x) => a + cyParts(x).filter(p => cyCheck(x.id, p)).length, 0);
@@ -2217,6 +2268,301 @@ function viewFlashcards() {
       (list.length > MAX ? `<p class="muted small">Mostrando ${MAX} de ${list.length}. Escolha uma matéria para ver os outros.</p>` : '')}`;
 }
 
+/* ===================== revisão espaçada no estilo do Anki (1.10.0) ===================== */
+// Cada matéria é um baralho. O agendamento fica dentro do próprio card, no campo srs:
+//   {state:'new'|'learn'|'review'|'relearn', due, ivl, ease, reps, lapses, step, susp, mod}
+//   due = data e hora (ISO) para cards em aprendizagem; dia (aaaa-mm-dd) para cards em revisão.
+//   ivl = intervalo em dias; ease = facilidade em milésimos (2500 = 250%); mod = hora da última mudança.
+// Cada resposta também vai para revlog: {id, cardId, subjectId, date, at, rating 1-4, state (antes), ivl (depois), ms}.
+// O cálculo segue o agendador clássico do Anki (SM-2 com passos de aprendizagem).
+const SRS_DEF = { newPerDay: 20, revPerDay: 200, steps: [1, 10], relearn: [10], gradIvl: 1, easyIvl: 4, ease0: 2500, easyBonus: 1.3, hardFactor: 1.2, lapseMult: 0, maxIvl: 36500 };
+const SRS_STATES = ['new', 'learn', 'review', 'relearn'];
+const RATINGS = [[1, 'De novo'], [2, 'Difícil'], [3, 'Bom'], [4, 'Fácil']];
+const srsCfg = () => ({ ...SRS_DEF, ...(S.settings.srs || {}) });
+const cState = c => (c.srs && SRS_STATES.includes(c.srs.state) ? c.srs.state : 'new');
+const isSusp = c => !!(c.srs && c.srs.susp);
+const MINUTE = 60000;
+const dueMs = c => { const t = Date.parse(c.srs && c.srs.due); return Number.isFinite(t) ? t : 0; };
+const dayDiff = (a, b) => Math.round((parse(b) - parse(a)) / 86400000); // dias de a até b
+const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime(); };
+// limpeza do srs que vem de backup ou do GitHub (segurança e dados quebrados)
+function cleanSrs(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return undefined;
+  const n = (v, def, lo, hi) => { v = Math.round(+v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
+  const state = SRS_STATES.includes(s.state) ? s.state : 'new';
+  let due = null;
+  if (state === 'review') due = typeof s.due === 'string' && ISO_DAY.test(s.due) ? s.due : (typeof s.due === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s.due) ? s.due.slice(0, 10) : today());
+  else if (state !== 'new') { const t = Date.parse(s.due); due = Number.isFinite(t) ? new Date(t).toISOString() : new Date().toISOString(); }
+  const mod = typeof s.mod === 'string' && Number.isFinite(Date.parse(s.mod)) ? new Date(Date.parse(s.mod)).toISOString() : null;
+  return { state, due, ivl: n(s.ivl, 0, 0, 36500), ease: n(s.ease, SRS_DEF.ease0, 1300, 9999), reps: n(s.reps, 0, 0, 1e6), lapses: n(s.lapses, 0, 0, 1e6), step: n(s.step, 0, 0, 50), susp: !!s.susp, mod };
+}
+function cleanSrsCfg(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return undefined;
+  const n = (v, def, lo, hi) => { v = +v; return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
+  const steps = (v, def) => Array.isArray(v) ? v.map(Number).filter(x => Number.isFinite(x) && x > 0 && x <= 100000).slice(0, 10) : def;
+  return { newPerDay: Math.round(n(c.newPerDay, SRS_DEF.newPerDay, 0, 9999)), revPerDay: Math.round(n(c.revPerDay, SRS_DEF.revPerDay, 0, 99999)),
+    steps: steps(c.steps, SRS_DEF.steps), relearn: steps(c.relearn, SRS_DEF.relearn), gradIvl: Math.round(n(c.gradIvl, 1, 1, 365)), easyIvl: Math.round(n(c.easyIvl, 4, 1, 365)),
+    ease0: Math.round(n(c.ease0, 2500, 1300, 5000)), easyBonus: n(c.easyBonus, 1.3, 1, 5), hardFactor: n(c.hardFactor, 1.2, 1, 3), lapseMult: n(c.lapseMult, 0, 0, 1), maxIvl: Math.round(n(c.maxIvl, 36500, 1, 36500)) };
+}
+// variação aleatória do Anki para os cards não vencerem todos no mesmo dia
+function fuzzIvl(ivl, rnd) {
+  if (!rnd || ivl < 2.5) return Math.round(ivl);
+  const f = ivl < 7 ? 0.15 : ivl < 20 ? 0.1 : 0.05, d = Math.max(1, Math.round(ivl * f));
+  return Math.round(ivl) - d + Math.floor(rnd() * (2 * d + 1));
+}
+// próximo agendamento de um card para cada resposta (rating 1 a 4). rnd = Math.random ao responder; sem rnd, sem variação (prévia dos botões)
+function srsNext(c, rating, now = Date.now(), cfg = srsCfg(), rnd = null) {
+  const s = c.srs ? { ...c.srs } : {}, state = cState(c), d = today();
+  const out = { state, due: s.due || null, ivl: +s.ivl || 0, ease: +s.ease || cfg.ease0, reps: (+s.reps || 0) + 1, lapses: +s.lapses || 0, step: +s.step || 0, susp: false };
+  let delayMin = 0; // minutos até voltar (aprendizagem)
+  const learn = (st, step, mins) => { out.state = st; out.step = step; delayMin = mins; out.due = new Date(now + mins * MINUTE).toISOString(); };
+  const review = ivl => { out.state = 'review'; out.step = 0; out.ivl = Math.min(cfg.maxIvl, Math.max(1, Math.round(ivl))); out.due = addDays(d, out.ivl); };
+  const hardDelay = (steps, st) => st === 0 ? (steps.length > 1 ? (steps[0] + steps[1]) / 2 : steps[0] * 1.5) : steps[st];
+  if (state === 'new' || state === 'learn' || state === 'relearn') {
+    const re = state === 'relearn', steps = re ? cfg.relearn : cfg.steps;
+    if (state === 'new') { out.ease = cfg.ease0; out.ivl = 0; }
+    const st = state === 'new' ? 0 : Math.min(out.step, Math.max(0, steps.length - 1));
+    const done = () => re ? review(Math.max(1, out.ivl)) : review(cfg.gradIvl);
+    if (!steps.length) { if (rating === 4) re ? review(Math.max(1, out.ivl) + 1) : review(cfg.easyIvl); else done(); }
+    else if (rating === 1) learn(re ? 'relearn' : 'learn', 0, steps[0]);
+    else if (rating === 2) learn(re ? 'relearn' : 'learn', st, hardDelay(steps, st));
+    else if (rating === 3) { if (st + 1 >= steps.length) done(); else learn(re ? 'relearn' : 'learn', st + 1, steps[st + 1]); }
+    else re ? review(Math.max(1, out.ivl) + 1) : review(cfg.easyIvl);
+  } else { // review
+    const due = s.due && ISO_DAY.test(s.due) ? s.due : d, late = Math.max(0, dayDiff(due, d));
+    const ivl = Math.max(1, out.ivl), ease = out.ease;
+    if (rating === 1) {
+      out.lapses++; out.ease = Math.max(1300, ease - 200); out.ivl = Math.max(1, Math.round(ivl * cfg.lapseMult));
+      if (cfg.relearn.length) learn('relearn', 0, cfg.relearn[0]); else review(out.ivl);
+    } else {
+      const h = Math.min(cfg.maxIvl, fuzzIvl(Math.max(ivl + 1, ivl * cfg.hardFactor), rnd));
+      const g = Math.min(cfg.maxIvl, Math.max(h + 1, fuzzIvl((ivl + late / 2) * ease / 1000, rnd)));
+      const e = Math.min(cfg.maxIvl, Math.max(g + 1, fuzzIvl((ivl + late) * ease / 1000 * cfg.easyBonus, rnd)));
+      if (rating === 2) { out.ease = Math.max(1300, ease - 150); review(h); }
+      else if (rating === 3) review(g);
+      else { out.ease = ease + 150; review(e); }
+    }
+  }
+  return { srs: out, delayMin };
+}
+// texto curto do intervalo, como nos botões do Anki
+function ivlLabel(r) {
+  if (r.srs.state !== 'review') { const m = Math.round(r.delayMin); return m < 60 ? `${Math.max(1, m)} min` : m < 1440 ? `${Math.round(m / 60 * 10) / 10} h`.replace('.', ',') : `${Math.round(m / 1440)} d`; }
+  const v = r.srs.ivl;
+  if (v < 30) return `${v} ${v === 1 ? 'dia' : 'dias'}`;
+  if (v < 365) { const m = Math.round(v / 30 * 10) / 10; return `${String(m).replace('.', ',')} ${m === 1 ? 'mês' : 'meses'}`; }
+  const y = Math.round(v / 365 * 10) / 10; return `${String(y).replace('.', ',')} ${y === 1 ? 'ano' : 'anos'}`;
+}
+// filas de um baralho: novos (com limite do dia), aprendendo (vencem hoje) e revisões vencidas (com limite)
+function deckQueues(sid, now = Date.now()) {
+  if (sid === 'all') {
+    const q = { nw: [], lrn: [], rev: [] };
+    for (const s of subjects()) { const x = deckQueues(s.id, now); q.nw.push(...x.nw); q.lrn.push(...x.lrn); q.rev.push(...x.rev); }
+    q.lrn.sort((a, b) => dueMs(a) - dueMs(b));
+    return q;
+  }
+  const cfg = srsCfg(), d = today(), eod = endOfToday();
+  const cs = S.cards.filter(c => c.subjectId === sid && !isSusp(c));
+  const logs = S.revlog.filter(r => r.date === d && r.subjectId === sid);
+  const newDone = logs.filter(r => r.state === 'new').length, revDone = logs.filter(r => r.state === 'review').length;
+  const nw = cs.filter(c => cState(c) === 'new').sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+    .slice(0, Math.max(0, cfg.newPerDay - newDone));
+  const lrn = cs.filter(c => (cState(c) === 'learn' || cState(c) === 'relearn') && dueMs(c) <= eod).sort((a, b) => dueMs(a) - dueMs(b));
+  const rev = cs.filter(c => cState(c) === 'review' && c.srs.due <= d).sort((a, b) => a.srs.due.localeCompare(b.srs.due))
+    .slice(0, Math.max(0, cfg.revPerDay - revDone));
+  return { nw, lrn, rev };
+}
+// próximo card da sessão: aprendizagem vencida, depois revisões, depois novos; no fim, aprendizagem que vence em até 20 min
+function nextStudyCard(sid, now = Date.now()) {
+  const q = deckQueues(sid, now);
+  return q.lrn.find(c => dueMs(c) <= now) || q.rev[0] || q.nw[0] || q.lrn.find(c => dueMs(c) <= now + 20 * MINUTE) || null;
+}
+function answerCard(id, rating, ms = 0) {
+  const c0 = S.cards.find(c => c.id === id); if (!c0) return;
+  const at = nowISO(), prev = cState(c0);
+  const r = srsNext(c0, rating, Date.now(), srsCfg(), Math.random);
+  commit(null, st => {
+    const c = st.cards.find(x => x.id === id); if (!c) return;
+    c.srs = { ...r.srs, mod: at };
+    st.revlog.push({ id: uid('r'), cardId: id, subjectId: c.subjectId, date: today(), at, rating, state: prev, ivl: r.srs.state === 'review' ? r.srs.ivl : 0, ms: Math.max(0, Math.min(60000, Math.round(ms))) });
+  });
+}
+const Rev = { deck: null, cardId: null, shown: false, t0: 0, sel: null, q: '', fDeck: '', fState: '', addDeck: '', timer: null };
+const srsStateName = c => isSusp(c) ? 'Suspenso' : ({ new: 'Novo', learn: 'Aprendendo', relearn: 'Reaprendendo', review: 'Revisão' })[cState(c)];
+function srsDueText(c) {
+  if (isSusp(c)) return '(suspenso)';
+  const st = cState(c);
+  if (st === 'new') return 'novo';
+  if (st === 'review') return fmt(c.srs.due) + '/' + c.srs.due.slice(0, 4);
+  const t = new Date(dueMs(c)); return `${pad(t.getHours())}:${pad(t.getMinutes())}${ymd(t) === today() ? '' : ' de ' + fmt(ymd(t))}`;
+}
+const revTabs = cur => `<div class="tabs rvtabs" role="group" aria-label="Partes da revisão">
+  <a href="#revisao" ${cur === 'baralhos' ? 'aria-current="page"' : ''}>Baralhos</a><a href="#revisao-adicionar" ${cur === 'adicionar' ? 'aria-current="page"' : ''}>Adicionar</a><a href="#revisao-painel" ${cur === 'painel' ? 'aria-current="page"' : ''}>Painel (${S.cards.length})</a></div>`;
+function viewRevisao(sub) {
+  sub = sub || '';
+  if (sub.startsWith('estudar-')) return viewEstudar(sub.slice(8));
+  if (sub === 'adicionar') return viewRvAdd();
+  if (sub === 'painel') return viewRvPainel();
+  return viewRvDecks();
+}
+function viewRvDecks() {
+  const d = today(), now = Date.now();
+  const rows = subjects().map(s => { const q = deckQueues(s.id, now), tot = S.cards.filter(c => c.subjectId === s.id).length; return { s, q, tot }; });
+  const all = rows.reduce((a, r) => ({ nw: a.nw + r.q.nw.length, lrn: a.lrn + r.q.lrn.length, rev: a.rev + r.q.rev.length }), { nw: 0, lrn: 0, rev: 0 });
+  const logs = S.revlog.filter(r => r.date === d), secs = Math.round(logs.reduce((a, r) => a + (+r.ms || 0), 0) / 1000);
+  const n = (v, cls) => `<span class="num ${v ? cls : 'zero'}">${v}</span>`;
+  const cfg = srsCfg();
+  // previsão dos próximos 7 dias (revisões que vencem em cada dia, sem limite)
+  const fc = [...Array(7)].map((_, i) => { const day = addDays(d, i); return { day, n: S.cards.filter(c => !isSusp(c) && cState(c) === 'review' && (i === 0 ? c.srs.due <= day : c.srs.due === day)).length }; });
+  const mx = Math.max(1, ...fc.map(x => x.n));
+  const r30 = S.revlog.filter(r => r.state === 'review' && r.date >= addDays(d, -29));
+  return storageBanner() + `
+  <div class="row between" style="margin-bottom:12px"><div><h2>Revisão</h2><p class="muted" style="margin:0">Cada matéria é um baralho. Os cards voltam em intervalos cada vez maiores, como no Anki.</p></div>
+    <button class="btn pri" data-act="rvstudy" data-id="all" ${all.nw + all.lrn + all.rev ? '' : 'disabled'}>Estudar todos (${all.nw + all.lrn + all.rev})</button></div>
+  ${revTabs('baralhos')}
+  ${!S.subjects.length ? `<div class="card empty"><h2>Nenhuma matéria ainda</h2><p class="muted">Cada matéria vira um baralho. Cadastre as matérias na aba Matérias.</p></div>` : `
+  <section class="card rvdecks">
+    <div class="dkrow head"><div>Baralho</div><div class="num">Novo</div><div class="num">Aprender</div><div class="num">Revisar</div><div></div></div>
+    ${rows.map(({ s, q, tot }) => `<div class="dkrow">
+      <div><button class="dkname" data-act="rvstudy" data-id="${esc(s.id)}" style="--c:${esc(s.color)}"><span class="dot" style="background:${esc(s.color)}"></span>${esc(s.name)}</button> <span class="muted small">${pl(tot, 'card', 'cards')}</span></div>
+      ${n(q.nw.length, 'cnew')}${n(q.lrn.length, 'clrn')}${n(q.rev.length, 'crev')}
+      <div class="row" style="gap:0;justify-content:flex-end"><button class="ic" data-act="rvadd" data-id="${esc(s.id)}" aria-label="Adicionar card em ${esc(s.name)}" title="Adicionar card">＋</button><button class="ic" data-act="rvbrowse" data-id="${esc(s.id)}" aria-label="Ver os cards de ${esc(s.name)}" title="Ver os cards">☰</button></div>
+    </div>`).join('')}
+    <p class="muted small" style="margin:12px 0 0;text-align:center">Estudado${logs.length === 1 ? '' : 's'} hoje: ${pl(logs.length, 'cartão', 'cartões')} em ${secs < 60 ? secs + ' s' : hm(secs / 60)}${logs.length ? ` (${Math.round(secs / logs.length)} s/cartão)` : ''}.</p>
+  </section>
+  <div class="sp"></div>
+  <section class="grid g2">
+    <div class="card"><h3>Próximos 7 dias</h3>
+      <div class="fcst">${fc.map((x, i) => `<div class="fd" title="${x.n} revisões"><b>${x.n}</b><span class="fb2"><i style="height:${Math.round(x.n / mx * 100)}%"></i></span><span class="muted small">${i === 0 ? 'hoje' : DOW[dow(x.day)]}</span></div>`).join('')}</div>
+      <p class="muted small" style="margin:8px 0 0">Revisões que vencem em cada dia, fora os cards novos e os que estão em aprendizagem.</p></div>
+    <div class="card"><h3>Como você está indo</h3>
+      <div class="sumline"><div><div class="stat">${S.cards.length}</div><div class="muted small">cards</div></div>
+      <div><div class="stat">${S.cards.filter(c => cState(c) === 'review' && +c.srs.ivl >= 21).length}</div><div class="muted small">maduros (21 dias ou mais)</div></div>
+      <div><div class="stat">${r30.length ? pct(r30.filter(r => r.rating > 1).length, r30.length) + '%' : '—'}</div><div class="muted small">de acerto nas revisões (30 dias)</div></div></div>
+      <div class="row between" style="margin-top:14px"><span class="muted small">${cfg.newPerDay} novos e ${cfg.revPerDay} revisões por dia em cada baralho</span><button class="btn sm" data-act="rvopts">Opções</button></div></div>
+  </section>`}`;
+}
+function viewEstudar(sid) {
+  const deckName = sid === 'all' ? 'Todos os baralhos' : subj(sid) ? subj(sid).name : null;
+  clearTimeout(Rev.timer);
+  if (!deckName) return `<div class="card empty"><h2>Baralho não encontrado</h2><p><a href="#revisao">Voltar para os baralhos</a></p></div>`;
+  const now = Date.now();
+  let c = Rev.deck === sid && Rev.cardId ? S.cards.find(x => x.id === Rev.cardId && !isSusp(x)) : null;
+  // o card que está na tela continua até ser respondido; se já foi respondido (ou o desfazer mudou), pega o próximo
+  if (c && Rev.cardMod !== (c.srs && c.srs.mod || null)) c = null;
+  if (!c) { c = nextStudyCard(sid, now); Rev.deck = sid; Rev.cardId = c ? c.id : null; Rev.shown = false; Rev.t0 = Date.now(); Rev.cardMod = c ? (c.srs && c.srs.mod || null) : null; }
+  const q = deckQueues(sid, now);
+  const head = `<div class="row between" style="margin-bottom:12px"><a href="#revisao">‹ Baralhos</a><b>${esc(deckName)}</b>
+    <span class="row" style="gap:4px">${c ? `<button class="btn sm" data-act="rvedit" data-id="${esc(c.id)}">Editar</button><button class="btn sm" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>` : ''}</span></div>`;
+  if (!c) {
+    const later = q.lrn.filter(x => dueMs(x) > now).sort((a, b) => dueMs(a) - dueMs(b))[0];
+    if (later) Rev.timer = setTimeout(() => { if (location.hash === '#revisao-estudar-' + sid) render(); }, Math.min(dueMs(later) - now + 500, 2147483000));
+    return head + `<section class="card empty"><h2>${later ? 'Por enquanto é só' : 'Parabéns! Você terminou este baralho por hoje.'}</h2>
+      <p class="muted">${later ? `${pl(q.lrn.length, 'card em aprendizagem volta', 'cards em aprendizagem voltam')} mais tarde. O próximo vence às ${srsDueText(later)} e aparece aqui sozinho.`
+        : (() => { const nx = S.cards.filter(x => (sid === 'all' ? subj(x.subjectId) : x.subjectId === sid) && !isSusp(x) && cState(x) === 'review').map(x => x.srs.due).sort()[0];
+          const nNew = S.cards.filter(x => (sid === 'all' ? subj(x.subjectId) : x.subjectId === sid) && !isSusp(x) && cState(x) === 'new').length;
+          return (nx ? `A próxima revisão vence em ${fmt(nx)}. ` : '') + (nNew ? `Ainda há ${pl(nNew, 'card novo', 'cards novos')}, que entram amanhã pelo limite de novos por dia.` : 'Adicione cards para ter mais o que estudar.'); })()}</p>
+      <div class="row" style="justify-content:center;margin-top:14px"><a class="btn" href="#revisao" style="text-decoration:none;display:inline-flex;align-items:center">Voltar aos baralhos</a>
+      <button class="btn" data-act="rvadd" data-id="${esc(sid === 'all' ? '' : sid)}">Adicionar cards</button></div></section>`;
+  }
+  const st = cState(c), cur = st === 'new' ? 'nw' : st === 'review' ? 'rev' : 'lrn';
+  const counts = `<div class="rvcounts" aria-label="Cards que faltam"><span class="cnew ${cur === 'nw' ? 'cur' : ''}" title="Novos">${q.nw.length}</span> + <span class="clrn ${cur === 'lrn' ? 'cur' : ''}" title="Aprendendo">${q.lrn.length}</span> + <span class="crev ${cur === 'rev' ? 'cur' : ''}" title="Para revisar">${q.rev.length}</span></div>`;
+  const cfg = srsCfg();
+  return head + `<section class="card rvcard" aria-live="polite">
+    ${sid === 'all' ? `<div class="muted small" style="text-align:center">${esc(subjName(c.subjectId))}</div>` : ''}
+    <div class="rvq">${esc(c.front)}</div>
+    ${Rev.shown ? `<hr class="rvhr"><div class="rva" id="rvAnswer" tabindex="-1">${esc(c.back)}</div>` : ''}
+  </section>
+  <div class="rvbar">${counts}
+    ${Rev.shown ? `<div class="rvbtns">${RATINGS.map(([r, lbl]) => `<button class="btn rb${r}" data-act="rvrate" data-r="${r}"><span class="muted small">${esc(ivlLabel(srsNext(c, r, now, cfg)))}</span>${lbl}</button>`).join('')}</div>
+      <p class="muted small" style="text-align:center;margin:6px 0 0">Atalhos: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil · Ctrl+Z desfaz</p>`
+    : `<button class="btn pri rvshow" data-act="rvshow" id="rvShowBtn">Mostrar resposta</button><p class="muted small" style="text-align:center;margin:6px 0 0">Atalho: espaço ou Enter</p>`}
+  </div>`;
+}
+function viewRvAdd() {
+  if (!S.subjects.length && !S.cycleItems.length) return storageBanner() + revTabs('adicionar') + `<div class="sp"></div><div class="card empty"><h2>Cadastre uma matéria primeiro</h2><p class="muted">Cada matéria é um baralho. <a href="#materias">Ir para Matérias</a></p></div>`;
+  const sid = subj(Rev.addDeck) ? Rev.addDeck : (subj(fSubj) ? fSubj : (subjects()[0] || {}).id || '');
+  const recent = [...S.cards].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 5);
+  return storageBanner() + `<div style="margin-bottom:12px"><h2>Adicionar</h2><p class="muted" style="margin:0">O card novo entra no baralho da matéria e aparece na revisão como novo.</p></div>
+  ${revTabs('adicionar')}
+  <div class="sp"></div>
+  <form class="card" id="rvAddForm" style="max-width:900px">
+    <div class="field"><label for="rv-s">Baralho</label><select id="rv-s" name="subjectId">${subjChoice(sid)}</select></div>
+    <div class="field"><label for="rv-f">Frente</label><textarea id="rv-f" name="front" style="min-height:90px" required></textarea></div>
+    <div class="field"><label for="rv-b">Verso</label><textarea id="rv-b" name="back" style="min-height:110px" required></textarea></div>
+    <div class="row between"><span class="muted small">Ctrl+Enter também adiciona.</span><button class="btn pri">Adicionar</button></div>
+  </form>
+  ${recent.length ? `<div class="sp"></div><section class="card" style="max-width:900px"><h3>Últimos adicionados</h3>${recent.map(cardRow).join('')}</section>` : ''}`;
+}
+function viewRvPainel() {
+  const qn = normName(Rev.q);
+  const list = S.cards.filter(c => (!Rev.fDeck || c.subjectId === Rev.fDeck) && (!Rev.fState || (Rev.fState === 'susp' ? isSusp(c) : !isSusp(c) && (Rev.fState === 'learn' ? ['learn', 'relearn'].includes(cState(c)) : Rev.fState === 'due' ? cState(c) === 'review' && c.srs.due <= today() : cState(c) === Rev.fState)))
+    && (!qn || normName(c.front + ' ' + c.back).includes(qn)))
+    .sort((a, b) => subjName(a.subjectId).localeCompare(subjName(b.subjectId), 'pt-BR') || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const MAX = 300, sel = S.cards.find(c => c.id === Rev.sel);
+  const st = [['', 'Todos'], ['new', 'Novos'], ['learn', 'Aprendendo'], ['review', 'Em revisão'], ['due', 'Vencidos hoje'], ['susp', 'Suspensos']];
+  const info = c => { const s = c.srs || {}; return `<dl class="rvinfo">
+    <dt>Baralho</dt><dd>${esc(subjName(c.subjectId))}</dd><dt>Estado</dt><dd>${srsStateName(c)}</dd><dt>A revisar</dt><dd>${esc(srsDueText(c))}</dd>
+    ${cState(c) !== 'new' ? `<dt>Intervalo</dt><dd>${pl(+s.ivl || 0, 'dia', 'dias')}</dd><dt>Facilidade</dt><dd>${Math.round((+s.ease || 2500) / 10)}%</dd>` : ''}
+    <dt>Revisões</dt><dd>${+s.reps || 0}</dd><dt>Erros (lapsos)</dt><dd>${+s.lapses || 0}</dd>
+    <dt>Criado em</dt><dd>${c.createdAt ? fmt(String(c.createdAt).slice(0, 10)) + '/' + String(c.createdAt).slice(0, 4) : '—'}</dd></dl>`; };
+  return storageBanner() + `<div style="margin-bottom:12px"><h2>Painel</h2><p class="muted" style="margin:0">Todos os cards, com o estado de cada um e quando voltam para a revisão.</p></div>
+  ${revTabs('painel')}
+  <div class="sp"></div>
+  <div class="toolbar"><div class="field grow"><label for="rvq">Procurar</label><input type="search" id="rvq" value="${esc(Rev.q)}" placeholder="Palavra da frente ou do verso"></div>
+    <div class="field"><label for="rvfd">Baralho</label><select id="rvfd"><option value="">Todos os baralhos</option>${subjects().map(s => `<option value="${esc(s.id)}" ${s.id === Rev.fDeck ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="rvfs">Estado</label><select id="rvfs">${st.map(([v, l]) => `<option value="${v}" ${v === Rev.fState ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <button class="btn" data-act="rvadd" data-id="${esc(Rev.fDeck)}">+ Adicionar</button></div>
+  <div class="rvpanel">
+    <section class="card rvlist"><p class="muted small" style="margin:0 0 6px">${pl(list.length, 'card', 'cards')}${list.length > MAX ? `, mostrando ${MAX}` : ''}</p>
+      ${list.length ? `<div class="rvrow head"><div>Frente</div><div>Baralho</div><div>Estado</div><div>A revisar</div></div>
+      ${list.slice(0, MAX).map(c => `<button class="rvrow ${c.id === Rev.sel ? 'sel' : ''} ${isSusp(c) ? 'susp' : ''}" data-act="rvsel" data-id="${esc(c.id)}" aria-pressed="${c.id === Rev.sel}">
+        <span>${esc(clip(c.front, 90))}</span><span>${esc(subjName(c.subjectId))}</span><span>${srsStateName(c)}</span><span>${esc(srsDueText(c))}</span></button>`).join('')}`
+      : '<p class="muted">Nenhum card com esses filtros.</p>'}</section>
+    <section class="card rvside">${sel ? `<h3>Frente</h3><div class="rvtxt">${esc(sel.front)}</div><h3 style="margin-top:14px">Verso</h3><div class="rvtxt">${esc(sel.back)}</div>
+      ${info(sel)}
+      <div class="row" style="margin-top:12px"><button class="btn sm" data-act="rvedit" data-id="${esc(sel.id)}">Editar</button>
+      <button class="btn sm" data-act="rvsusp" data-id="${esc(sel.id)}">${isSusp(sel) ? 'Reativar' : 'Suspender'}</button>
+      ${cState(sel) !== 'new' ? `<button class="btn sm" data-act="rvforget" data-id="${esc(sel.id)}">Voltar a ser novo</button>` : ''}
+      <button class="btn sm danger" data-act="rvdel" data-id="${esc(sel.id)}">Excluir</button></div>`
+      : '<p class="muted">Escolha um card na lista para ver a frente, o verso e o histórico dele.</p>'}</section>
+  </div>`;
+}
+function dlgSrsOpts() {
+  const c = srsCfg();
+  openDialog(`<h3>Opções da revisão</h3>
+    <p class="muted small">Valem para todos os baralhos. Os padrões são os do Anki.</p>
+    <div class="grid g2" style="gap:0 14px">
+      <div class="field"><label for="o-n">Novos por dia (em cada baralho)</label><input type="number" id="o-n" name="newPerDay" min="0" max="9999" value="${esc(c.newPerDay)}"></div>
+      <div class="field"><label for="o-r">Revisões por dia (em cada baralho)</label><input type="number" id="o-r" name="revPerDay" min="0" max="99999" value="${esc(c.revPerDay)}"></div>
+      <div class="field"><label for="o-s">Passos de aprendizagem (minutos)</label><input type="text" id="o-s" name="steps" value="${esc(c.steps.join(' '))}"></div>
+      <div class="field"><label for="o-rl">Passos de reaprendizagem (minutos)</label><input type="text" id="o-rl" name="relearn" value="${esc(c.relearn.join(' '))}"></div>
+      <div class="field"><label for="o-g">Intervalo de formatura (dias)</label><input type="number" id="o-g" name="gradIvl" min="1" max="365" value="${esc(c.gradIvl)}"></div>
+      <div class="field"><label for="o-e">Intervalo do Fácil (dias)</label><input type="number" id="o-e" name="easyIvl" min="1" max="365" value="${esc(c.easyIvl)}"></div>
+      <div class="field"><label for="o-f">Facilidade inicial (%)</label><input type="number" id="o-f" name="ease0" min="130" max="500" value="${esc(c.ease0 / 10)}"></div>
+      <div class="field"><label for="o-m">Intervalo máximo (dias)</label><input type="number" id="o-m" name="maxIvl" min="1" max="36500" value="${esc(c.maxIvl)}"></div>
+    </div>
+    <div class="dlgacts"><button type="button" class="btn" data-act="rvoptsreset">Voltar aos padrões</button><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn pri">Salvar</button></div>`,
+  d => {
+    const steps = v => String(v || '').split(/[\s,;]+/).map(Number).filter(x => Number.isFinite(x) && x > 0);
+    const nc = cleanSrsCfg({ ...c, newPerDay: d.newPerDay, revPerDay: d.revPerDay, steps: steps(d.steps), relearn: steps(d.relearn), gradIvl: d.gradIvl, easyIvl: d.easyIvl, ease0: +d.ease0 * 10, maxIvl: d.maxIvl });
+    commit('Opções da revisão salvas', st => { st.settings.srs = nc; });
+  });
+}
+function addCardFromForm(f) {
+  const d = Object.fromEntries(new FormData(f));
+  const front = String(d.front || '').trim(), back = String(d.back || '').trim();
+  if (!front || !back) { toast('Preencha a frente e o verso'); return; }
+  if (!d.subjectId) { toast('Escolha o baralho'); return; }
+  const existing = String(d.subjectId).startsWith('+') ? null : d.subjectId;
+  if (existing && S.cards.some(c => cardKey(c.subjectId, c.front) === cardKey(existing, front))) { toast('Já existe um card com essa frente neste baralho'); return; }
+  let sid2 = null;
+  commit('Card adicionado', st => { sid2 = pickSubject(st, d.subjectId); st.cards.push(newCard(st, sid2, null, '', front, back)); });
+  Rev.addDeck = sid2 || '';
+  if (location.hash === '#revisao-adicionar') render();
+  const fe = $('#rv-f'); if (fe) fe.focus();
+}
+
 /* ===================== banco de questões (fase 3) ===================== */
 // questions: {id, subjectId, topicId, topicName, type:'me'|'ce', text, options:[...], answer: índice (me) ou 'C'|'E' (ce), explanation, source, createdAt}
 // attempts:  {id, questionId, subjectId, subjectName, topicId, topicName, date, at, chosen, correct, total:1, right:0|1}
@@ -2702,12 +3048,13 @@ function syncCard() {
 
 /* ===================== roteamento ===================== */
 const VIEWS = { ciclo: () => viewCiclo(), hoje: () => viewHoje(), cronograma: () => viewCronograma(), materias: () => viewMaterias(),
-  anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), questoes: () => viewQuestoes(), resolver: () => viewResolver(), estatisticas: () => viewEstatisticas(), ajustes: () => viewAjustes() };
+  revisao: () => viewRevisao(''), anotacoes: () => viewAnotacoes(), flashcards: () => viewFlashcards(), questoes: () => viewQuestoes(), resolver: () => viewResolver(), estatisticas: () => viewEstatisticas(), ajustes: () => viewAjustes() };
 const NAV_OF = { flashcards: 'anotacoes', resolver: 'questoes' }; // telas que acendem outra aba do menu
 function currentView() {
   const h = location.hash.slice(1);
   if (h.startsWith('materia-')) return ['materias', h.slice(8), 'materia'];
   if (h.startsWith('anotacao-')) return ['anotacoes', h.slice(9), 'nota'];
+  if (h.startsWith('revisao-')) return ['revisao', h.slice(8), 'revisao'];
   return [VIEWS[h] ? h : 'ciclo', null, null];
 }
 let lastView = '';
@@ -2725,7 +3072,7 @@ function render() {
   const ae = document.activeElement;
   const keep = key === lastView && ae && ae.id && app.contains(ae) && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && /^(text|search|number)$/.test(ae.type)))
     ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, top: ae.scrollTop } : null;
-  app.innerHTML = kind === 'nota' ? viewNota(id) : kind === 'materia' ? viewMateria(id) : VIEWS[v]();
+  app.innerHTML = kind === 'nota' ? viewNota(id) : kind === 'materia' ? viewMateria(id) : kind === 'revisao' ? viewRevisao(id) : VIEWS[v]();
   if (keep) { const el = document.getElementById(keep.id); if (el) { try { el.focus({ preventScroll: true }); if (keep.s != null && el.setSelectionRange) el.setSelectionRange(keep.s, keep.e); el.scrollTop = keep.top; } catch (e) {} } }
   if (key === lastView) window.scrollTo(0, y); else window.scrollTo(0, 0);
   if (v === 'ajustes' && Sync.on && versions && key === lastView) renderVersions();
@@ -2869,7 +3216,8 @@ document.addEventListener('click', e => {
         commit(`Ciclo: bloco “${b.name}” excluído`, st => { const ids = new Set(st.cycleItems.filter(i => i.blockId === id).map(i => i.id));
           st.cycleBlocks = st.cycleBlocks.filter(x => x.id !== id); st.cycleItems = st.cycleItems.filter(i => !ids.has(i.id)); st.cycleChecks = st.cycleChecks.filter(c => !ids.has(c.itemId)); });
       }); break; }
-    case 'cymodel': commit('Ciclo criado a partir do modelo', st => { const m = cycleSeed(false, uid('m') + '-'); st.cycleBlocks.push(...m.cycleBlocks); st.cycleItems.push(...m.cycleItems); }); break;
+    case 'cymodel': commit('Ciclo criado a partir do modelo', st => { const m = cycleSeed(false, uid('m') + '-'), keep = new Set(m.cycleBlocks.filter(b => b.kind !== 'revisao').map(b => b.id));
+      st.cycleBlocks.push(...m.cycleBlocks.filter(b => keep.has(b.id))); st.cycleItems.push(...m.cycleItems.filter(x => keep.has(x.blockId))); }); break;
     case 'newnote': dlgNote(); break;
     case 'editnote': dlgNote(noteById(id)); break;
     case 'delnote': { const n = noteById(id); if (!n) break; flushNote();
@@ -2887,6 +3235,20 @@ document.addEventListener('click', e => {
     case 'ankisend': ankiSendNow(); break;
     case 'importback': dlgImport(importDraft, importCtx); break;
     case 'newcard': dlgCard(); break;
+    case 'rvstudy': Rev.cardId = null; Rev.deck = null; location.hash = 'revisao-estudar-' + id; break;
+    case 'rvshow': Rev.shown = true; render(); { const b = document.querySelector('.rvbtns .rb3'); if (b) b.focus(); } break;
+    case 'rvrate': if (Rev.cardId && Rev.shown) { const cid = Rev.cardId; answerCard(cid, +el.dataset.r, Date.now() - Rev.t0); Rev.last = cid; } break;
+    case 'rvadd': Rev.addDeck = id || ''; if (location.hash === '#revisao-adicionar') render(); else location.hash = 'revisao-adicionar'; break;
+    case 'rvbrowse': Rev.fDeck = id || ''; Rev.sel = null; location.hash = 'revisao-painel'; break;
+    case 'rvsel': Rev.sel = id; render(); break;
+    case 'rvedit': dlgCard(S.cards.find(c => c.id === id)); break;
+    case 'rvopts': dlgSrsOpts(); break;
+    case 'rvoptsreset': closeDialog(); commit('Opções da revisão voltaram aos padrões', st => { delete st.settings.srs; }); break;
+    case 'rvsusp': { const c0 = S.cards.find(c => c.id === id); if (!c0) break; const on = !isSusp(c0);
+      commit(on ? 'Card suspenso: ele não aparece na revisão até você reativar' : 'Card reativado', st => { const c = st.cards.find(x => x.id === id); c.srs = { ...(cleanSrs(c.srs) || cleanSrs({ state: 'new' })), susp: on, mod: nowISO() }; }); break; }
+    case 'rvforget': commit('O card voltou a ser novo', st => { const c = st.cards.find(x => x.id === id); c.srs = { ...cleanSrs({ state: 'new' }), mod: nowISO() }; }); break;
+    case 'rvdel': { const c0 = S.cards.find(c => c.id === id); if (!c0) break;
+      confirmBox('Excluir este card?', `“${clip(c0.front, 80)}” sai do baralho e da revisão.`, 'Excluir card', () => { if (Rev.sel === id) Rev.sel = null; commit('Card excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); }); break; }
     case 'editcard': dlgCard(S.cards.find(c => c.id === id)); break;
     case 'delcard': commit('Flashcard excluído', st => { st.cards = st.cards.filter(c => c.id !== id); }); break;
     case 'anki': dlgAnki(); break;
@@ -2929,6 +3291,9 @@ document.addEventListener('change', e => {
     commit(on ? 'Tópico marcado como estudado' : 'Tópico desmarcado', st => setStudied(st.topics.find(x => x.id === id), on));
   }
   if (el.id === 'fsubj') { fSubj = el.value; render(); }
+  if (el.id === 'rvfd') { Rev.fDeck = el.value; render(); }
+  if (el.id === 'rvfs') { Rev.fState = el.value; render(); }
+  if (el.id === 'rv-s') Rev.addDeck = el.value;
   if (el.id === 'qtopic') { qTopic = el.value; render(); }
   if (el.id === 'stper') { stPeriod = el.value; render(); }
   if (el.id === 'qstatus') { qStatus = el.value; render(); }
@@ -2956,7 +3321,7 @@ document.addEventListener('change', e => {
     const lbl = $('#c-marklbl'); if (lbl) lbl.textContent = el.value === 'revisao' ? 'Registrar a revisão no tópico' : 'Marcar o tópico como estudado';
   }
 });
-document.addEventListener('input', e => { if (e.target.id === 'noteText') noteInput(); });
+document.addEventListener('input', e => { if (e.target.id === 'noteText') noteInput(); if (e.target.id === 'rvq') { Rev.q = e.target.value; render(); } });
 document.addEventListener('submit', e => {
   if (e.target.id === 'quickNote') {
     e.preventDefault();
@@ -2966,6 +3331,7 @@ document.addEventListener('submit', e => {
     NoteEd.dirty = true; flushNote();
     inp.value = ''; inp.focus(); ta.scrollTop = ta.scrollHeight;
   }
+  if (e.target.id === 'rvAddForm') { e.preventDefault(); addCardFromForm(e.target); }
   if (e.target.id === 'quizForm') {
     e.preventDefault();
     const q = Quiz && qById(Quiz.ids[Quiz.i]);
@@ -3020,6 +3386,18 @@ document.addEventListener('keydown', e => { // atalhos do modo de resolver
   if (v === undefined) return;
   const r = document.querySelector(`#quizForm input[name=ans][value="${v}"]`); if (r) { r.checked = true; r.focus(); e.preventDefault(); }
 });
+document.addEventListener('keydown', e => { // atalhos da revisão (como no Anki)
+  const ae = document.activeElement;
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ae && ae.closest && ae.closest('#rvAddForm')) { e.preventDefault(); addCardFromForm($('#rvAddForm')); return; }
+  const [v, sub] = currentView();
+  if (v !== 'revisao' || !String(sub || '').startsWith('estudar-') || !Rev.cardId || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
+  if (!Rev.shown) {
+    if (e.key === ' ' || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A') || (e.key === 'Enter' && ae.id === 'rvShowBtn')) { e.preventDefault(); Rev.shown = true; render(); const b = document.querySelector('.rvbtns .rb3'); if (b) b.focus(); }
+    return;
+  }
+  const r = { '1': 1, '2': 2, '3': 3, '4': 4, ' ': 3 }[e.key] || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A' ? 3 : 0);
+  if (r) { e.preventDefault(); const cid = Rev.cardId; answerCard(cid, r, Date.now() - Rev.t0); Rev.last = cid; }
+});
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !dlg.open) { e.preventDefault(); undo(); }
 });
@@ -3044,7 +3422,7 @@ async function start(hotData) {
   render();
   if (Sync.ready) syncNow(); else if (!Sync.on) autoEdital();
   try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-  if (window.__APP_TEST__) window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile } }; // só nos testes (eles ligam window.__APP_TEST__ antes de carregar)
+  if (window.__APP_TEST__) window.__app = { get state() { return S; }, Store, Sync, render, today, merge3, syncNow, files: { readStudyFile, cleanStudyText, autoCards, ankiText, processNoteFile }, srs: { srsNext, deckQueues, nextStudyCard, answerCard, ivlLabel, cleanSrs, Rev } }; // só nos testes (eles ligam window.__APP_TEST__ antes de carregar)
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => S);
