@@ -248,6 +248,9 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .rvq p,.rva p{margin:0 0 .85em}
 .rvq p:last-child,.rva p:last-child{margin-bottom:0}
 .cok{color:var(--ok)}.cno{color:var(--danger)}
+.rvl{display:flex;gap:6px;flex-wrap:wrap}
+.rvul{display:inline-block;text-align:left;margin:0 auto .85em;padding-left:1.2em}
+.rvul li{margin:.15em 0;padding-left:.2em}
 .rvhr{border:0;border-top:1px solid var(--line);margin:1.3em auto;max-width:1500px}
 .rvbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr auto;align-items:end;gap:6px 10px;padding:8px clamp(8px,2vw,24px) calc(8px + env(safe-area-inset-bottom))}
 .rvmid{display:flex;justify-content:center;min-width:0}
@@ -261,7 +264,7 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .rvbtns .rb1{color:var(--danger)}.rvbtns .rb3{color:var(--ok)}.rvbtns .rb4{color:var(--new)}
 .rvkeys{grid-column:1/-1;text-align:center;margin:0;font-size:12px}
 @media(hover:none),(max-width:720px){.rvkeys{display:none}}
-@media(max-width:620px){.rvbar{grid-template-columns:1fr 1fr;padding-top:6px}.rvmid{grid-column:1/-1;grid-row:1}.rvact{justify-self:start;min-height:32px}.rvact:last-of-type{justify-self:end}
+@media(max-width:620px){.rvbar{grid-template-columns:1fr 1fr;padding-top:6px}.rvmid{grid-column:1/-1;grid-row:1}.rvl{justify-self:start}.rvr{justify-self:end}.rvl .btn,.rvr{min-height:34px}
   .rvbtns{grid-template-columns:repeat(4,minmax(0,1fr))}.rvb .btn{min-height:48px}.rvshow{width:100%;min-height:52px}.rvcard{padding-bottom:190px}.rvq,.rva{text-align:left}}
 .rvpanel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:16px;align-items:start}
 @media(max-width:900px){.rvpanel{grid-template-columns:1fr}}
@@ -344,7 +347,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.11.2';
+const APP_VERSION = '1.11.3';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -530,7 +533,8 @@ function undo() {
   const had = new Set(S.attempts.map(a => a.id));
   S.attempts.push(...cur.attempts.filter(a => a.questionId && !had.has(a.id)));
   // desfazer a resposta de um card na revisão volta para esse mesmo card
-  if (Rev.last) { const c = S.cards.find(x => x.id === Rev.last); if (c) { Rev.cardId = c.id; Rev.cardMod = (c.srs && c.srs.mod) || null; Rev.shown = false; Rev.t0 = Date.now(); } Rev.last = null; }
+  // 1.11.3: volta com a resposta já aberta, para escolher outro botão, e o tempo que já tinha gasto no card continua contando
+  if (Rev.last) { const c = S.cards.find(x => x.id === Rev.last); if (c) { Rev.cardId = c.id; Rev.cardMod = (c.srs && c.srs.mod) || null; Rev.shown = true; Rev.t0 = Date.now() - (Rev.lastMs || 0); } Rev.last = null; }
   Store.save(S); touch('Desfaz a última mudança'); render(); toast('Desfeito');
 }
 
@@ -2462,7 +2466,22 @@ function cardRich(v) {
   const hl = t => t.replace(/^(Gabarito:?)/i, '<b>$1</b>')
     .replace(/\b(CERT[OA]S?|CORRET[OA]S?|VERDADEIR[OA]S?)\b/g, '<b class="cok">$1</b>').replace(/\b(ERRAD[OA]S?|INCORRET[OA]S?|FALS[OA]S?)\b/g, '<b class="cno">$1</b>');
   const line = l => l.split(/(\[img:[^\]\n]*\])/).map((part, i) => i % 2 ? cardHtml(part) : hl(esc(part))).join(''); // imagem fica fora do destaque
-  return String(v ?? '').replace(/\r/g, '').trim().split(/\n\s*\n+/).map(par => `<p>${par.split('\n').map(line).join('<br>')}</p>`).join('');
+  // 1.11.3: o "•" que o Anki exportou numa linha sozinha volta a ficar junto do item, e os itens viram uma lista de verdade
+  const t = String(v ?? '').replace(/\r/g, '').replace(/^[ \t]*[•·▪◦][ \t]*\n(?:[ \t]*\n)*/gm, '• ').trim();
+  const out = []; let list = [];
+  const flush = () => { if (list.length) { out.push(`<ul class="rvul">${list.map(x => `<li>${x}</li>`).join('')}</ul>`); list = []; } };
+  for (const par of t.split(/\n\s*\n+/)) {
+    let txt = [];
+    const flushTxt = () => { if (txt.length) { flush(); out.push(`<p>${txt.join('<br>')}</p>`); txt = []; } };
+    for (const l of par.split('\n')) {
+      const m = l.match(/^\s*[•·▪◦]\s+(.*)$/);
+      if (m) { flushTxt(); list.push(line(m[1]).replace(/^([A-E])(\s)/, '<b>$1</b>$2')); }
+      else txt.push(line(l));
+    }
+    flushTxt();
+  }
+  flush();
+  return out.join('');
 }
 const cardPlain = v => String(v ?? '').replace(MEDIA_RX, ' (imagem) ');
 function imgType(b) {
@@ -2638,7 +2657,7 @@ function viewEstudar(sid) {
   if (!c) { c = nextStudyCard(sid, now); Rev.deck = sid; Rev.cardId = c ? c.id : null; Rev.shown = false; Rev.t0 = Date.now(); Rev.cardMod = c ? (c.srs && c.srs.mod || null) : null; }
   const q = deckQueues(sid, now);
   const head = `<div class="row between" style="margin-bottom:12px"><a href="#revisao">‹ Baralhos</a><b>${esc(deckName)}</b>
-    <span class="row" style="gap:4px">${c ? `<button class="btn sm" data-act="rvedit" data-id="${esc(c.id)}">Editar</button><button class="btn sm" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>` : ''}</span></div>`;
+    <span class="row" style="gap:4px">${c ? `<button class="btn sm" data-act="rvedit" data-id="${esc(c.id)}">Editar</button><button class="btn sm" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>` : Rev.last ? `<button class="btn sm" data-act="rvundo" title="Desfaz a última resposta (Ctrl+Z)">↶ Voltar</button>` : ''}</span></div>`;
   if (!c) {
     const later = q.lrn.filter(x => dueMs(x) > now).sort((a, b) => dueMs(a) - dueMs(b))[0];
     if (later) Rev.timer = setTimeout(() => { if (location.hash === '#revisao-estudar-' + sid) render(); }, Math.min(dueMs(later) - now + 500, 2147483000));
@@ -2661,11 +2680,11 @@ function viewEstudar(sid) {
     ${Rev.shown ? `<hr class="rvhr" id="rvAnswerTop"><div class="rva" id="rvAnswer" tabindex="-1">${cardRich(c.back)}</div>` : ''}
   </section>
   <div class="rvbar">
-    <button class="btn sm rvact" data-act="rvedit" data-id="${esc(c.id)}">Editar</button>
+    <div class="rvl"><button class="btn sm" data-act="rvedit" data-id="${esc(c.id)}">Editar</button>${Rev.last ? `<button class="btn sm" data-act="rvundo" title="Desfaz a última resposta (Ctrl+Z)">↶ Voltar</button>` : ''}</div>
     <div class="rvmid">${Rev.shown ? `<div class="rvbtns">${RATINGS.map(([r, lbl], i) => `<div class="rvb"><span class="rvivl">${esc(ivls[i])}</span><button class="btn rb${r}" data-act="rvrate" data-r="${r}" aria-label="${lbl}, volta em ${esc(ivls[i])}">${lbl}</button></div>`).join('')}</div>`
       : `<button class="btn pri rvshow" data-act="rvshow" id="rvShowBtn">Mostrar resposta</button>`}</div>
-    <button class="btn sm rvact" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>
-    <p class="rvkeys muted small">${Rev.shown ? 'Teclas: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil · Ctrl+Z desfaz' : 'Tecla: espaço ou Enter'}</p>
+    <button class="btn sm rvr" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>
+    <p class="rvkeys muted small">${Rev.shown ? 'Teclas: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil' : 'Tecla: espaço ou Enter'}${Rev.last ? ' · Ctrl+Z volta para o card anterior' : ''}</p>
   </div>`;
 }
 function viewRvAdd() {
@@ -3433,7 +3452,8 @@ document.addEventListener('click', e => {
     case 'newcard': dlgCard(); break;
     case 'rvstudy': Rev.cardId = null; Rev.deck = null; location.hash = 'revisao-estudar-' + id; break;
     case 'rvshow': rvShowAnswer(); break;
-    case 'rvrate': if (Rev.cardId && Rev.shown) { const cid = Rev.cardId; answerCard(cid, +el.dataset.r, Date.now() - Rev.t0); Rev.last = cid; } break;
+    case 'rvrate': if (Rev.cardId && Rev.shown) { const cid = Rev.cardId, ms = Date.now() - Rev.t0; answerCard(cid, +el.dataset.r, ms); Rev.last = cid; Rev.lastMs = ms; render(); } break;
+    case 'rvundo': if (Rev.last) undo(); break;
     case 'rvadd': Rev.addDeck = id || ''; if (location.hash === '#revisao-adicionar') render(); else location.hash = 'revisao-adicionar'; break;
     case 'rvbrowse': Rev.fDeck = id || ''; Rev.sel = null; location.hash = 'revisao-painel'; break;
     case 'rvsel': Rev.sel = id; render(); break;
@@ -3594,7 +3614,7 @@ document.addEventListener('keydown', e => { // atalhos da revisão (como no Anki
     return;
   }
   const r = { '1': 1, '2': 2, '3': 3, '4': 4, ' ': 3 }[e.key] || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A' ? 3 : 0);
-  if (r) { e.preventDefault(); const cid = Rev.cardId; answerCard(cid, r, Date.now() - Rev.t0); Rev.last = cid; }
+  if (r) { e.preventDefault(); const cid = Rev.cardId, ms = Date.now() - Rev.t0; answerCard(cid, r, ms); Rev.last = cid; Rev.lastMs = ms; render(); }
 });
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !dlg.open) { e.preventDefault(); undo(); }
