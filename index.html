@@ -150,8 +150,15 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
 .pchk[aria-pressed=true]{border-color:var(--ok);background:light-dark(#e9f7f0,#123326)}
 .pchk[aria-pressed=true] .bx{background:var(--ok);border-color:var(--ok);color:#fff}
 .cygrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start}
-.cycols{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
-.cycol{display:flex;flex-direction:column;gap:16px;min-width:0}
+.cyrows{display:flex;flex-direction:column;gap:18px}
+.cygroup{container-type:inline-size;min-width:0;padding:14px 18px 18px;border-top:5px solid var(--gc)}
+.cygroup.k-estudo{--gc:#2f80d1}.cygroup.k-revisao{--gc:#1f9d72}
+.cygh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.cygh h2{margin:0;font-size:18px;color:var(--gc)}
+.cyrow{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));align-items:start;min-width:0}
+.cyblk{min-width:0;padding:0 18px}.cyblk:first-child{padding-left:0}.cyblk:last-child{padding-right:0}
+.cyblk+.cyblk{border-left:1px dashed var(--line)}
+@container (max-width:760px){.cyrow{grid-template-columns:1fr}.cyblk{padding:0}.cyblk+.cyblk{border-left:0;border-top:1px dashed var(--line);margin-top:10px;padding-top:16px}}
 .cytop{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-bottom:16px}
 .cytop .nx{font-size:20px;font-weight:700;line-height:1.2;margin:6px 0 2px}
 .cyhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:10px}
@@ -360,7 +367,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.3';
+const APP_VERSION = '1.12.4';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -1375,7 +1382,7 @@ function viewCiclo() {
   const blockCards = blocks.map((b, bi) => ({ kind: b.kind === 'revisao' ? 'revisao' : 'estudo', html: (() => {
     const items = cyItemsOf(b.id);
     const parts = items.reduce((a, x) => a + cyParts(x).length, 0), dn = items.reduce((a, x) => a + cyParts(x).filter(p => cyCheck(x.id, p)).length, 0);
-    return `<section class="card" aria-label="${esc(b.name)}">
+    return `<section class="cyblk" aria-label="${esc(b.name)}">
       <div class="cyhead"><h3>${esc(b.name)}</h3><div class="row">
         <span class="chip">${b.kind === 'revisao' ? 'Revisão' : 'Estudo'}</span><span class="chip ${parts && dn === parts ? 'ok' : ''}">${dn}/${parts}</span>
         ${cycleEdit ? `<button class="ic" data-act="cyblkup" data-id="${esc(b.id)}" aria-label="Mover bloco para cima" ${bi === 0 ? 'disabled' : ''}>↑</button><button class="ic" data-act="cyblkdown" data-id="${esc(b.id)}" aria-label="Mover bloco para baixo" ${bi === blocks.length - 1 ? 'disabled' : ''}>↓</button><button class="ic" data-act="cyeditblock" data-id="${esc(b.id)}" aria-label="Editar bloco ${esc(b.name)}">✎</button>` : ''}
@@ -1395,10 +1402,14 @@ function viewCiclo() {
       ${cycleEdit ? `<button class="add" data-act="cyadditem" data-id="${esc(b.id)}">+ matéria</button>` : ''}
     </section>`;
   })() }));
-  // 1.11.1: blocos de estudo numa coluna (1 em cima do 2) e blocos de revisão em outra, ao lado
-  const cols = ['estudo', 'revisao'].map(k => blockCards.filter(x => x.kind === k)).filter(c => c.length);
+  // 1.12.4: um quadro por tipo, estudo em cima e revisão embaixo; dentro de cada quadro o bloco 1 fica ao lado do 2,
+  // separados por uma divisória leve (no celular o 2 vai para baixo do 1)
+  // os dois blocos de cada tipo ficam no mesmo quadro (título Estudo ou Revisão, com cor própria), separados por uma divisória
+  const rows = ['estudo', 'revisao'].map(k => ({ k, c: blockCards.filter(x => x.kind === k) })).filter(r => r.c.length);
+  const kindLabel = { estudo: 'Blocos de estudo', revisao: 'Blocos de revisão' };
+  const kindNote = { estudo: 'Contam para o ciclo', revisao: 'Contam nas horas estudadas, não no ciclo' };
   const hist = [...S.cycleHistory].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.number - a.number);
-  return storageBanner() + top + `<div class="cygrid cycols">${cols.map(c => `<div class="cycol">${c.map(x => x.html).join('')}</div>`).join('')}</div>
+  return storageBanner() + top + `<div class="cyrows">${rows.map(r => `<section class="card cygroup k-${r.k}" aria-label="${kindLabel[r.k]}"><div class="cygh"><h2>${kindLabel[r.k]}</h2><span class="muted">${kindNote[r.k]}</span></div><div class="cyrow" style="--n:${r.c.length}">${r.c.map(x => x.html).join('')}</div></section>`).join('')}</div>
   ${cycleEdit ? '<div class="sp"></div><button class="add" data-act="cyaddblock">+ bloco</button>' : ''}
   <div class="sp"></div>
   <section class="card"><h3>Ciclos concluídos</h3>
