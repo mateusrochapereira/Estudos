@@ -241,6 +241,9 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .fd .fb2{flex:1;width:100%;max-width:38px;background:var(--chip);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}
 .fd .fb2 i{display:block;width:100%;background:var(--ok);border-radius:6px 6px 0 0}
 .rvtop{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;margin:-6px 0 6px}
+.rvtr{display:flex;align-items:center;gap:10px}
+html.rvfocus header,html.rvfocus .banner{display:none}
+html.rvfocus main.wrap{padding-top:14px}
 .rvtop b{flex:1;text-align:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rvcard{max-width:1500px;margin:0 auto;padding:clamp(8px,2vw,28px) clamp(4px,3vw,48px) 150px;text-align:center}
 .rvsub{margin-bottom:10px}
@@ -357,7 +360,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.12.1';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -2775,7 +2778,7 @@ function viewEstudar(sid) {
   if (!c) { c = nextStudyCard(sid, now); Rev.deck = sid; Rev.cardId = c ? c.id : null; Rev.shown = false; Rev.t0 = Date.now(); Rev.cardMod = c ? (c.srs && c.srs.mod || null) : null; }
   const q = deckQueues(sid, now);
   const head = `<div class="row between" style="margin-bottom:12px"><a href="#revisao">‹ Baralhos</a><b>${esc(deckName)}</b>
-    <span class="row" style="gap:4px">${c ? `<button class="btn sm" data-act="rvedit" data-id="${esc(c.id)}">Editar</button><button class="btn sm" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>` : Rev.last ? `<button class="btn sm" data-act="rvundo" title="Desfaz a última resposta (Ctrl+Z)">↶ Voltar</button>` : ''}</span></div>`;
+    <span class="row" style="gap:4px">${fsButton()}${c ? `<button class="btn sm" data-act="rvedit" data-id="${esc(c.id)}">Editar</button><button class="btn sm" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>` : Rev.last ? `<button class="btn sm" data-act="rvundo" title="Desfaz a última resposta (Ctrl+Z)">↶ Voltar</button>` : ''}</span></div>`;
   if (!c) {
     const later = q.lrn.filter(x => dueMs(x) > now).sort((a, b) => dueMs(a) - dueMs(b))[0];
     if (later) Rev.timer = setTimeout(() => { if (location.hash === '#revisao-estudar-' + sid) render(); }, Math.min(dueMs(later) - now + 500, 2147483000));
@@ -2791,7 +2794,7 @@ function viewEstudar(sid) {
   const counts = `<div class="rvcounts" aria-label="Cards que faltam"><span class="cnew ${cur === 'nw' ? 'cur' : ''}" title="Novos">${q.nw.length}</span> + <span class="clrn ${cur === 'lrn' ? 'cur' : ''}" title="Aprendendo">${q.lrn.length}</span> + <span class="crev ${cur === 'rev' ? 'cur' : ''}" title="Para revisar">${q.rev.length}</span></div>`;
   const cfg = srsCfg();
   const ivls = RATINGS.map(([r]) => ivlLabel(srsNext(c, r, now, cfg)));
-  return `<div class="rvtop"><a href="#revisao">‹ Baralhos</a><b>${esc(deckName)}</b>${counts}</div>
+  return `<div class="rvtop"><a href="#revisao">‹ Baralhos</a><b>${esc(deckName)}</b><span class="rvtr">${counts}${fsButton()}</span></div>
   <section class="rvcard" aria-live="polite">
     ${sid === 'all' || (c.topicName && prioOn(c.subjectId)) ? `<div class="rvsub muted small">${[sid === 'all' ? esc(subjName(c.subjectId)) : '', c.topicName && prioOn(c.subjectId) ? esc(c.topicName) : ''].filter(Boolean).join(' · ')}</div>` : ''}
     <div class="rvq">${cardRich(c.front)}</div>
@@ -2802,7 +2805,7 @@ function viewEstudar(sid) {
     <div class="rvmid">${Rev.shown ? `<div class="rvbtns">${RATINGS.map(([r, lbl], i) => `<div class="rvb"><span class="rvivl">${esc(ivls[i])}</span><button class="btn rb${r}" data-act="rvrate" data-r="${r}" aria-label="${lbl}, volta em ${esc(ivls[i])}">${lbl}</button></div>`).join('')}</div>`
       : `<button class="btn pri rvshow" data-act="rvshow" id="rvShowBtn">Mostrar resposta</button>`}</div>
     <button class="btn sm rvr" data-act="rvsusp" data-id="${esc(c.id)}">Suspender</button>
-    <p class="rvkeys muted small">${Rev.shown ? 'Teclas: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil' : 'Tecla: espaço ou Enter'}${Rev.last ? ' · Ctrl+Z volta para o card anterior' : ''}</p>
+    <p class="rvkeys muted small">${Rev.shown ? 'Teclas: 1 De novo · 2 Difícil · 3 ou espaço Bom · 4 Fácil' : 'Tecla: espaço ou Enter'}${Rev.last ? ' · Ctrl+Z volta para o card anterior' : ''}${fsCan() ? ' · F tela cheia' : ''}</p>
   </div>`;
 }
 function viewRvAdd() {
@@ -2875,6 +2878,20 @@ function dlgSrsOpts() {
     commit('Opções da revisão salvas', st => { st.settings.srs = nc; });
   });
 }
+// tela cheia na hora de estudar (1.12.1): some a barra do navegador, os favoritos e a barra de tarefas,
+// e o app esconde o próprio cabeçalho e as abas; Esc, o botão ou a tecla F saem
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const fsCan = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const fsButton = () => fsCan() ? `<button class="btn sm rvfs" data-act="rvfs" title="${fsOn() ? 'Sair da tela cheia (Esc ou tecla F)' : 'Só a revisão na tela inteira (tecla F)'}">${fsOn() ? '✕ Sair da tela cheia' : '⛶ Tela cheia'}</button>` : '';
+const isStudyView = () => { const [v, sub] = currentView(); return v === 'revisao' && String(sub || '').startsWith('estudar-'); };
+function rvFullscreen() {
+  const d = document, el = d.documentElement, fail = () => toast('O navegador não deixou abrir em tela cheia');
+  try {
+    if (fsOn()) { const r = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (r && r.catch) r.catch(() => {}); }
+    else { const r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' }); if (r && r.catch) r.catch(fail); }
+  } catch (e) { fail(); }
+}
+function fsSync() { document.documentElement.classList.toggle('rvfocus', fsOn() && isStudyView()); }
 // mostra o verso; se a pergunta for longa, desce até a resposta (como o Anki)
 function rvShowAnswer() {
   Rev.shown = true; render();
@@ -3574,6 +3591,7 @@ document.addEventListener('click', e => {
     case 'rvshow': rvShowAnswer(); break;
     case 'rvrate': if (Rev.cardId && Rev.shown) { const cid = Rev.cardId, ms = Date.now() - Rev.t0; answerCard(cid, +el.dataset.r, ms); Rev.last = cid; Rev.lastMs = ms; render(); } break;
     case 'rvundo': if (Rev.last) undo(); break;
+    case 'rvfs': rvFullscreen(); break;
     case 'rvadd': Rev.addDeck = id || ''; if (location.hash === '#revisao-adicionar') render(); else location.hash = 'revisao-adicionar'; break;
     case 'rvbrowse': Rev.fDeck = id || ''; Rev.sel = null; location.hash = 'revisao-painel'; break;
     case 'rvsel': Rev.sel = id; render(); break;
@@ -3728,7 +3746,9 @@ document.addEventListener('keydown', e => { // atalhos da revisão (como no Anki
   const ae = document.activeElement;
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ae && ae.closest && ae.closest('#rvAddForm')) { e.preventDefault(); addCardFromForm($('#rvAddForm')); return; }
   const [v, sub] = currentView();
-  if (v !== 'revisao' || !String(sub || '').startsWith('estudar-') || !Rev.cardId || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable) return;
+  if (v !== 'revisao' || !String(sub || '').startsWith('estudar-') || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable) return;
+  if ((e.key === 'f' || e.key === 'F') && fsCan()) { e.preventDefault(); rvFullscreen(); return; }
+  if (!Rev.cardId) return;
   if (!Rev.shown) {
     if (e.key === ' ' || (e.key === 'Enter' && ae.tagName !== 'BUTTON' && ae.tagName !== 'A') || (e.key === 'Enter' && ae.id === 'rvShowBtn')) { e.preventDefault(); rvShowAnswer(); }
     return;
@@ -3746,6 +3766,9 @@ document.addEventListener('paste', e => { const ed = e.target.closest && e.targe
 document.addEventListener('drop', e => { const ed = e.target.closest && e.target.closest('.rte'); if (!ed) return; e.preventDefault();
   const t = e.dataTransfer ? e.dataTransfer.getData('text/plain') : ''; if (t) { ed.focus(); try { document.execCommand('insertText', false, t); } catch (x) {} } });
 window.addEventListener('hashchange', render);
+// saiu da tela de estudar: sai também da tela cheia
+window.addEventListener('hashchange', () => { if (fsOn() && !isStudyView()) rvFullscreen(); fsSync(); });
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { fsSync(); if (isStudyView() && !dlg.open) render(); }));
 window.addEventListener('online', () => { if (Sync.ready) syncNow(); });
 window.addEventListener('offline', () => { if (Sync.ready) setStatus('offline'); });
 document.addEventListener('visibilitychange', () => { flushNote(); if (Sync.ready) syncNow(); }); // ao voltar: busca; ao sair: envia
