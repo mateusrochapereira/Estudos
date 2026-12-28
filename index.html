@@ -360,7 +360,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.2';
+const APP_VERSION = '1.12.3';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -1270,11 +1270,14 @@ function cyUncheck(itemId, part) {
 function cyFinish() {
   const st0 = cyStats(), n = S.settings.cycleCount + 1;
   const missing = st0.total - st0.done;
-  confirmBox(`Concluir o ciclo ${n}?`, `O número de ciclos passa de ${S.settings.cycleCount} para ${n} e todas as marcações são limpas para você começar o próximo ciclo.${missing ? ` Ainda faltam ${missing} de ${st0.total} etapas neste ciclo.` : ''} O que você estudou continua registrado no histórico de estudos.`, 'Concluir ciclo', () => {
+  confirmBox(`Concluir o ciclo ${n}?`, `O número de ciclos passa de ${S.settings.cycleCount} para ${n} e as marcações dos blocos de estudo são limpas para você começar o próximo ciclo. As marcações de revisão continuam como estão.${missing ? ` Ainda faltam ${missing} de ${st0.total} etapas neste ciclo.` : ''} O que você estudou continua registrado no histórico de estudos.`, 'Concluir ciclo', () => {
     commit(`Ciclo ${n} concluído`, st => {
       st.cycleHistory.push({ id: uid('h'), number: n, date: today(), done: st0.done, total: st0.total });
       st.settings.cycleCount = n;
-      st.cycleChecks = [];
+      // 1.12.3: só os blocos de estudo recomeçam; as marcações de revisão (e o tempo delas) ficam
+      const revBlocks = new Set(st.cycleBlocks.filter(b => b.kind === 'revisao').map(b => b.id));
+      const revItems = new Set(st.cycleItems.filter(i => revBlocks.has(i.blockId)).map(i => i.id));
+      st.cycleChecks = st.cycleChecks.filter(k => revItems.has(k.itemId));
     });
   }, false);
 }
