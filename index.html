@@ -360,7 +360,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.1';
+const APP_VERSION = '1.12.2';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -1195,19 +1195,22 @@ function cyPartLabel(x, part, k) { // sem tempo fixo: mostra o tempo informado d
 }
 function cyStats() {
   // next = matéria seguinte (blocos de estudo); nextRev = revisão seguinte (blocos de revisão)
-  let total = 0, done = 0, tMin = 0, dMin = 0, next = null, nextRev = null, hasRev = false;
+  // 1.12.2: as etapas, a porcentagem e a meta do ciclo contam só os blocos de estudo; o tempo de revisão
+  // entra nas horas estudadas (dMin, com a parte de revisão em rMin), mas não faz o ciclo andar
+  let total = 0, done = 0, tMin = 0, dMin = 0, rMin = 0, next = null, nextRev = null, hasRev = false;
   for (const b of cyBlocks()) for (const x of cyItemsOf(b.id)) {
     let full = true;
-    if (b.kind === 'revisao') hasRev = true;
+    const rev = b.kind === 'revisao';
+    if (rev) hasRev = true;
     for (const p of cyParts(x)) {
-      total++; tMin += cyMin(x, p);
+      if (!rev) { total++; tMin += cyMin(x, p); }
       const k = cyCheck(x.id, p);
-      if (k) { done++; dMin += cyDoneMin(x, p, k); } else full = false;
+      if (k) { const m = cyDoneMin(x, p, k); dMin += m; if (rev) rMin += m; else done++; } else full = false;
     }
     if (!full && b.kind === 'revisao' && !nextRev) nextRev = x;
     if (!full && b.kind !== 'revisao' && !next) next = x;
   }
-  return { total, done, tMin, dMin, next, nextRev, hasRev };
+  return { total, done, tMin, dMin, rMin, next, nextRev, hasRev };
 }
 function cyToggle(itemId, part) { // abre a pergunta do tempo; marcar, mudar o tempo ou desmarcar
   const x = cyItem(itemId); if (!x) return;
@@ -1355,7 +1358,7 @@ function viewCiclo() {
       <p class="muted small" style="margin:6px 0 0">Toque no número para digitar outro.</p></div>
     <div class="card"><div class="row between"><span class="muted small">Ciclo atual</span><span class="chip ${st.total && st.done === st.total ? 'ok' : ''}">${st.done} de ${st.total} etapas</span></div>
       <div class="stat" style="margin:6px 0 10px">${pct(st.done, st.total)}%</div>${bar(pct(st.done, st.total), 'var(--acc)')}
-      <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} estudadas · meta ${hm(st.tMin)}</span>
+      <div class="row between" style="margin-top:10px"><span class="muted small">${hm(st.dMin)} estudadas${st.rMin ? ` (${hm(st.rMin)} de revisão)` : ''} · meta ${hm(st.tMin)}</span>
       <button class="btn sm ${st.total && st.done === st.total ? 'pri' : ''}" data-act="cyfinish" ${st.total ? '' : 'disabled'}>Concluir ciclo</button></div></div>
     ${nextCard('Matéria seguinte', st.next, st.total ? 'Estudo completo' : 'Nada no ciclo')}
     ${nextCard('Revisão seguinte', st.nextRev, st.hasRev ? 'Revisões completas' : 'Nenhum bloco de revisão')}
