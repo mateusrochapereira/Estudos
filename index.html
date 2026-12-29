@@ -367,7 +367,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.4';
+const APP_VERSION = '1.12.5';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -464,6 +464,8 @@ function normalize(d) {
     if (!(d.settings && Number.isFinite(+d.settings.cycleCount) && +d.settings.cycleCount > 0)) out.settings.cycleCount = CYCLE_SEED.count;
   }
   out.settings.cycleCount = Math.max(0, Math.round(+out.settings.cycleCount || 0));
+  // 1.12.5: rodadas de revisão concluídas (botão Concluir revisões)
+  if (out.settings.revRounds !== undefined) out.settings.revRounds = Math.min(99999, Math.max(0, Math.round(+out.settings.revRounds || 0)));
   out.cycleItems.forEach(x => { x.minutes = Math.max(0, +x.minutes || 0); x.qMinutes = Math.max(0, +x.qMinutes || 0); });
   out.app = 'app-estudos'; out.version = SCHEMA;
   return out;
@@ -788,9 +790,9 @@ async function runSync() {
 }
 
 /* ---- conflitos ---- */
-const FIELD = { right: 'acertos', options: 'alternativas', answer: 'gabarito', explanation: 'comentário', source: 'fonte', type: 'tipo', text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', qMinutes: 'questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
+const FIELD = { right: 'acertos', options: 'alternativas', answer: 'gabarito', explanation: 'comentário', source: 'fonte', type: 'tipo', text: 'texto', front: 'frente', back: 'verso', title: 'nome', topicName: 'assunto', noteId: 'anotação', name: 'nome', color: 'cor', title: 'nome', studiedAt: 'data de estudo', minutes: 'minutos', weekday: 'dia da semana', kind: 'tipo', topicId: 'tópico', subjectId: 'matéria', reviewDays: 'dias de revisão', date: 'data', reviews: 'revisões', cycleCount: 'número de ciclos', revRounds: 'revisões concluídas', qMinutes: 'questões', blockId: 'bloco', part: 'parte', number: 'número', done: 'feitos', total: 'total' };
 function conflictLabel(c, st) {
-  if (c.col === 'settings') return (c.field === 'cycleCount' ? 'Ciclo de estudo · ' : 'Ajustes · ') + (FIELD[c.field] || c.field);
+  if (c.col === 'settings') return (c.field === 'cycleCount' ? 'Ciclo de estudo · ' : c.field === 'revRounds' ? 'Ciclo de revisão · ' : 'Ajustes · ') + (FIELD[c.field] || c.field);
   const x = st[c.col].find(y => y.id === c.id) || {};
   const sn = id => ((st.subjects.find(y => y.id === id) || {}).name || 'matéria');
   const what = { subjects: `Matéria “${x.name}”`, topics: `Tópico “${x.title}”`, slots: `Bloco de ${sn(x.subjectId)} (${DOWL[x.weekday] || ''})`, checkins: `Check-in de ${x.subjectName} em ${x.date ? fmt(x.date) : ''}`,
@@ -1274,6 +1276,24 @@ function cyUncheck(itemId, part) {
     st.checkins = st.checkins.filter(c => !cids.has(c.id));
   });
 }
+// 1.12.5: concluir as revisões zera só as marcações dos blocos de revisão (o estudo e o histórico de estudos ficam)
+function cyRevStats(st = S) {
+  const revBlocks = new Set(st.cycleBlocks.filter(b => b.kind === 'revisao').map(b => b.id));
+  const items = st.cycleItems.filter(i => revBlocks.has(i.blockId)), ids = new Set(items.map(i => i.id));
+  const checks = st.cycleChecks.filter(k => ids.has(k.itemId));
+  return { total: items.reduce((a, x) => a + cyParts(x).length, 0), done: checks.length, ids };
+}
+function cyRevFinish() {
+  const r0 = cyRevStats(), n = (S.settings.revRounds || 0) + 1, missing = Math.max(0, r0.total - r0.done);
+  if (!r0.done) { toast('Nenhuma revisão marcada para zerar'); return; }
+  confirmBox(`Concluir as revisões (rodada ${n})?`, `As marcações dos blocos de revisão são limpas para você começar uma nova rodada.${missing ? ` Ainda faltam ${missing} de ${r0.total} revisões nesta rodada.` : ''} Os blocos de estudo e o número de ciclos continuam como estão, e o tempo de revisão continua registrado no histórico de estudos.`, 'Concluir revisões', () => {
+    commit(`Revisões concluídas (rodada ${n})`, st => {
+      const { ids } = cyRevStats(st);
+      st.settings.revRounds = n;
+      st.cycleChecks = st.cycleChecks.filter(k => !ids.has(k.itemId));
+    });
+  }, false);
+}
 function cyFinish() {
   const st0 = cyStats(), n = S.settings.cycleCount + 1;
   const missing = st0.total - st0.done;
@@ -1409,7 +1429,7 @@ function viewCiclo() {
   const kindLabel = { estudo: 'Blocos de estudo', revisao: 'Blocos de revisão' };
   const kindNote = { estudo: 'Contam para o ciclo', revisao: 'Contam nas horas estudadas, não no ciclo' };
   const hist = [...S.cycleHistory].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.number - a.number);
-  return storageBanner() + top + `<div class="cyrows">${rows.map(r => `<section class="card cygroup k-${r.k}" aria-label="${kindLabel[r.k]}"><div class="cygh"><h2>${kindLabel[r.k]}</h2><span class="muted">${kindNote[r.k]}</span></div><div class="cyrow" style="--n:${r.c.length}">${r.c.map(x => x.html).join('')}</div></section>`).join('')}</div>
+  return storageBanner() + top + `<div class="cyrows">${rows.map(r => `<section class="card cygroup k-${r.k}" aria-label="${kindLabel[r.k]}"><div class="cygh"><div><h2>${kindLabel[r.k]}</h2><span class="muted">${kindNote[r.k]}</span></div>${r.k === 'revisao' ? (() => { const rv = cyRevStats(); return `<div class="row"><span class="chip">${S.settings.revRounds || 0} ${(S.settings.revRounds || 0) === 1 ? 'rodada concluída' : 'rodadas concluídas'}</span><span class="chip ${rv.total && rv.done === rv.total ? 'ok' : ''}">${rv.done}/${rv.total}</span><button class="btn sm ${rv.total && rv.done === rv.total ? 'pri' : ''}" data-act="cyrevfinish" ${rv.done ? '' : 'disabled'}>Concluir revisões</button></div>`; })() : ''}</div><div class="cyrow" style="--n:${r.c.length}">${r.c.map(x => x.html).join('')}</div></section>`).join('')}</div>
   ${cycleEdit ? '<div class="sp"></div><button class="add" data-act="cyaddblock">+ bloco</button>' : ''}
   <div class="sp"></div>
   <section class="card"><h3>Ciclos concluídos</h3>
@@ -3571,6 +3591,7 @@ document.addEventListener('click', e => {
     case 'cycount': { const d = +el.dataset.n, n = Math.max(0, S.settings.cycleCount + d); commit(`Número de ciclos: ${n}`, st => { st.settings.cycleCount = n; }); break; }
     case 'cycountedit': dlgCycleCount(); break;
     case 'cyfinish': cyFinish(); break;
+    case 'cyrevfinish': cyRevFinish(); break;
     case 'cyedit': cycleEdit = !cycleEdit; render(); break;
     case 'cyadditem': dlgCycleItem(null, id); break;
     case 'cyedititem': dlgCycleItem(cyItem(id)); break;
