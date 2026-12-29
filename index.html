@@ -301,6 +301,7 @@ button.rvrow:hover{background:var(--chip)}
 .rvinfo{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:14px 0 0;font-size:14px}
 .rvinfo dt{color:var(--soft)}.rvinfo dd{margin:0}
 .cimg{display:block;max-width:100%;height:auto;margin:10px auto;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+.rte img.cimg{max-height:260px;width:auto;margin:6px 0;cursor:default}.rte img.cimg.miss{min-width:120px;min-height:40px;border-style:dashed}
 .cimg-miss{display:block;margin:8px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
 .prio{max-width:980px;margin:0 auto}.prio p{margin:6px 0}
 .prrow{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px 56px 56px;gap:4px 10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:14px}
@@ -367,7 +368,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.5';
+const APP_VERSION = '1.12.6';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -710,6 +711,7 @@ const STATUS = {
 };
 function setStatus(st, detail = '') {
   Sync.status = st; Sync.detail = detail;
+  if (st === 'ok') setTimeout(() => Media.flush(), 0); // imagens coladas nos cards vão depois dos dados
   const p = $('#syncPill');
   if (p) { const [txt, cls] = STATUS[st] || ['', '']; p.hidden = !txt; p.textContent = txt; p.className = 'chip ' + cls; p.title = detail || txt; }
   const i = $('#syncInfo'); if (i) i.textContent = syncText();
@@ -985,6 +987,7 @@ let onSubmit = null;
 function openDialog(html, submit) {
   form.innerHTML = html;
   onSubmit = submit;
+  hydrateMedia(form);
   if (!dlg.open) { if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', ''); }
   const f = form.querySelector('[autofocus]') || form.querySelector('input,select,textarea,button');
   if (f) f.focus();
@@ -2544,7 +2547,8 @@ const fmtAnki = v => anyFmtLines(v).map(l => fmtLine(esc(l.replace(/\t/g, ' ')),
 // conteúdo inicial do editor
 function fmtToEditor(v) {
   const t = String(v ?? '').replace(/\r/g, '').replace(/^[ \t]*[•·▪◦][ \t]*\n(?:[ \t]*\n)*/gm, '• ');
-  return t.split('\n').map(l => `<div>${fmtLine(esc(l), 'editor') || '<br>'}</div>`).join('');
+  // 1.12.6: [img:nome] aparece como a própria imagem no editor (e volta a ser [img:nome] ao salvar)
+  return t.split('\n').map(l => `<div>${fmtLine(esc(l), 'editor').replace(MEDIA_RX, (m, n) => `<img class="cimg" data-media="${n}" alt="Imagem do card">`) || '<br>'}</div>`).join('');
 }
 function fmtColorName(v) {
   const s = String(v || '').trim().toLowerCase(); let rgb = null, m;
@@ -2564,7 +2568,8 @@ function editorToFmt(root) {
     if (n.nodeType !== 1) return;
     const tag = n.tagName.toLowerCase();
     if (tag === 'br') return nl();
-    if (/^(script|style|img|svg|iframe|object)$/.test(tag)) return;
+    if (tag === 'img') { const m = n.getAttribute('data-media') || ''; if (MEDIA_NAME.test(m)) runs.push({ t: `[img:${m}]`, f: {} }); return; }
+    if (/^(script|style|svg|iframe|object)$/.test(tag)) return;
     const st = n.style || {}, g = { ...f };
     if (tag === 'b' || tag === 'strong' || /^(bold|bolder|[6-9]00)$/.test(st.fontWeight || '')) g.b = 1;
     if (tag === 'i' || tag === 'em' || st.fontStyle === 'italic') g.i = 1;
@@ -2667,8 +2672,72 @@ const Media = {
     })().catch(() => null).then(v => { this.busy.delete(name); if (v) this.mem.set(name, v); return v; });
     this.busy.set(name, job);
     return job;
+  },
+  // 1.12.6: imagens coladas nos cards. Ficam neste navegador e vão para a mesma pasta no GitHub
+  // (só as que estão em algum card; as de um card que você não salvou são descartadas depois de um dia)
+  pend: null, flushing: null,
+  async pending() { if (!this.pend) { const v = await Store.get('midia-pend'); this.pend = Array.isArray(v) ? v.filter(x => x && MEDIA_NAME.test(x.name)) : []; } return this.pend; },
+  async save(name, url) {
+    if (!MEDIA_NAME.test(name) || !/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) return false;
+    this.mem.set(name, url);
+    if (Store.mode === 'indexeddb') await Store.put('midia:' + name, url);
+    const p = await this.pending(); if (!p.some(x => x.name === name)) p.push({ name, at: Date.now() });
+    await Store.put('midia-pend', p);
+    return true;
+  },
+  used(name) { const tag = '[img:' + name + ']'; return S.cards.some(c => String(c.front || '').includes(tag) || String(c.back || '').includes(tag)); },
+  flush() {
+    if (this.flushing || !Sync.ready) return this.flushing;
+    this.flushing = (async () => {
+      const p = await this.pending();
+      for (const x of p.slice()) {
+        const drop = () => { const i = p.indexOf(x); if (i >= 0) p.splice(i, 1); };
+        if (!this.used(x.name)) { if (Date.now() - x.at > 864e5) drop(); continue; }
+        const url = this.mem.get(x.name) || (Store.mode === 'indexeddb' ? await Store.get('midia:' + x.name) : null);
+        if (typeof url !== 'string') { drop(); continue; }
+        let r; try { r = await gh('PUT', Sync.repoPath() + '/contents/' + (this.dir() + x.name).split('/').map(encodeURIComponent).join('/'), { message: 'Imagem de card ' + x.name, content: url.slice(url.indexOf(',') + 1) }); } catch (e) { break; }
+        if (r.ok || r.status === 422) drop(); // 422: já existe no GitHub
+        else break;
+      }
+      await Store.put('midia-pend', p);
+    })().catch(() => {}).finally(() => { this.flushing = null; });
+    return this.flushing;
   }
 };
+// lê a imagem colada, diminui se for grande (até 1600 px) e devolve como data URL
+async function pastedImage(file) {
+  if (!file || file.size > 25e6) return { err: 'A imagem é grande demais para colar no card.' };
+  let blob = file;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    const enc = t => new Promise(r => c.toBlob(b => r(b && b.type === t ? b : null), t, 0.86));
+    const out = (await enc('image/webp')) || (await enc('image/jpeg'));
+    if (out && (k < 1 || out.size < file.size)) blob = out;
+  } catch (e) {}
+  const b = new Uint8Array(await blob.arrayBuffer()), type = imgType(b);
+  if (!type) return { err: 'Não reconheci essa imagem. Use PNG, JPG, GIF ou WEBP.' };
+  if (b.length > 5e6) return { err: 'A imagem é grande demais para colar no card.' };
+  let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' }[type];
+  return { name: 'colado-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.' + ext, url: `data:${type};base64,${btoa(bin)}` };
+}
+async function rteImage(ed, file) {
+  if (Store.mode !== 'indexeddb' && !Sync.ready) { toast('Para colar imagens, ligue a sincronização com o GitHub ou use um navegador que guarde dados (fora da janela anônima).'); return; }
+  const r = await pastedImage(file);
+  if (r.err) { toast(r.err); return; }
+  if (!(await Media.save(r.name, r.url))) { toast('Não consegui guardar a imagem.'); return; }
+  const img = document.createElement('img'); img.className = 'cimg'; img.setAttribute('data-media', r.name); img.alt = 'Imagem do card'; img.src = r.url;
+  if (!ed.isConnected) return;
+  ed.focus();
+  const sel = window.getSelection && window.getSelection();
+  let range = sel && sel.rangeCount && ed.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
+  if (!range) { range = document.createRange(); range.selectNodeContents(ed); range.collapse(false); }
+  range.deleteContents(); range.insertNode(img); range.setStartAfter(img); range.collapse(true);
+  if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+}
+const clipImage = dt => { if (!dt) return null; for (const it of [...(dt.items || [])]) if (it.kind === 'file' && /^image\//.test(it.type)) return it.getAsFile(); for (const f of [...(dt.files || [])]) if (/^image\//.test(f.type)) return f; return null; };
 function hydrateMedia(root) {
   if (!root || !root.querySelectorAll) return;
   root.querySelectorAll('img.cimg[data-media]:not([src])').forEach(img => {
@@ -2678,6 +2747,7 @@ function hydrateMedia(root) {
     Media.get(n).then(u => {
       if (!img.isConnected) return;
       if (u) { img.src = u; img.classList.remove('loading'); return; }
+      if (img.closest('.rte')) { img.classList.remove('loading'); img.classList.add('miss'); img.alt = 'Imagem do card (' + n + ') ainda não carregou'; return; }
       const s = document.createElement('span'); s.className = 'cimg-miss muted small';
       s.textContent = Sync.ready ? 'Não achei esta imagem do card no GitHub (' + n + ').' : 'Este card tem uma imagem. Ela aparece quando a sincronização com o GitHub está ligada neste aparelho.';
       img.replaceWith(s);
@@ -3800,8 +3870,11 @@ document.addEventListener('keydown', e => {
 // editores com formatação: o botão não tira a seleção do texto; colar e arrastar entram só como texto
 document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.rtebar button')) e.preventDefault(); });
 document.addEventListener('paste', e => { const ed = e.target.closest && e.target.closest('.rte'); if (!ed) return; e.preventDefault();
-  const t = (e.clipboardData || window.clipboardData).getData('text/plain') || ''; try { document.execCommand('insertText', false, t); } catch (x) {} });
+  const cd = e.clipboardData || window.clipboardData, t = cd.getData('text/plain') || '', im = !t.trim() && clipImage(cd); // 1.12.6: Ctrl+V com imagem
+  if (im) { rteImage(ed, im); return; }
+  try { document.execCommand('insertText', false, t); } catch (x) {} });
 document.addEventListener('drop', e => { const ed = e.target.closest && e.target.closest('.rte'); if (!ed) return; e.preventDefault();
+  const im = clipImage(e.dataTransfer); if (im) { rteImage(ed, im); return; }
   const t = e.dataTransfer ? e.dataTransfer.getData('text/plain') : ''; if (t) { ed.focus(); try { document.execCommand('insertText', false, t); } catch (x) {} } });
 window.addEventListener('hashchange', render);
 // saiu da tela de estudar: sai também da tela cheia
