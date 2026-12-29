@@ -82,6 +82,7 @@ p{margin:0 0 10px}
 .topic{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line)}
 .topic:last-child{border-bottom:0}
 .topic .tt{flex:1;line-height:1.3}
+.topic.sub{padding-left:28px}
 .topic.studied .tt span{color:var(--soft)}
 .topic .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
 .tick{flex:none;width:28px;height:28px;accent-color:var(--acc);cursor:pointer}
@@ -368,7 +369,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.12.6';
+const APP_VERSION = '1.13.0';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
@@ -1465,6 +1466,11 @@ function ensureSubject(st, name) { // acha a matéria pelo nome (sem acento/mai�
 const EDITAL_TAG = 'inss-2022';
 const EDITAL_NAME = 'Edital nº 1 do INSS, de 12/9/2022 (Cebraspe), cargo Técnico do Seguro Social';
 const EDITAL_CREATED = '2022-09-12T00:00:00.000Z';
+// Revisões da lista: 1 = edital como saiu (app 1.6.0); 2 = subtópicos de Direito Constitucional (app 1.13.0).
+// Itens de texto simples têm id pelo número de ordem entre os textos simples (ed22-<matéria>-<n>), como sempre;
+// os acrescentados depois têm id próprio e a revisão em que entraram, para não mudar os ids antigos.
+const EDITAL_REV = 2;
+const edSub = (parent, v, titles) => titles.map((t, i) => ({ id: `ed22-${parent}-${i + 1}`, t, v }));
 const EDITAL = [
   { key: 'port', name: 'Língua Portuguesa', alias: ['lingua portuguesa', 'portugues'], topics: [
     '1. Compreensão e interpretação de textos', '2. Tipologia textual', '3. Ortografia oficial', '4. Acentuação gráfica',
@@ -1473,7 +1479,12 @@ const EDITAL = [
     '12. Redação de correspondências oficiais (Manual de Redação da Presidência da República)'] },
   { key: 'const', name: 'Direito Constitucional', alias: ['direito constitucional', 'nocoes de direito constitucional', 'constitucional'], topics: [
     '1. Direitos e garantias fundamentais: direitos e deveres individuais e coletivos, direitos sociais, nacionalidade, cidadania e garantias constitucionais',
-    '2. Administração pública (arts. 37 a 41 da Constituição Federal de 1988)'] },
+    ...edSub('const-1', 2, ['1.1 Teoria geral dos direitos fundamentais', '1.2 Direitos e deveres individuais e coletivos', '1.3 Remédios constitucionais',
+      '1.4 Direitos sociais', '1.5 Direitos de nacionalidade', '1.6 Direitos políticos', '1.7 Partidos políticos']),
+    '2. Administração pública (arts. 37 a 41 da Constituição Federal de 1988)',
+    ...edSub('const-2', 2, ['2.1 Princípios', '2.2 Concursos públicos', '2.3 Direito de greve e teto de remuneração',
+      '2.4 Acumulação de cargos, improbidade e licitação', '2.5 Responsabilidade civil do Estado', '2.6 Regras para servidor em mandato eletivo',
+      '2.7 Regime jurídico', '2.8 Servidores públicos'])] },
   { key: 'adm', name: 'Direito Administrativo', alias: ['direito administrativo', 'nocoes de direito administrativo', 'administrativo'], topics: [
     '1. Estado, governo e administração pública: conceitos, elementos, poderes, natureza, fins e princípios',
     '2. Direito administrativo: conceito, fontes e princípios',
@@ -1532,36 +1543,58 @@ const EDITAL = [
     '1. Código de Ética Profissional do Servidor Público Civil do Poder Executivo Federal (Decretos nº 1.171/1994 e nº 6.029/2007)'] }
 ];
 const edTopicId = (key, i) => `ed22-${key}-${i + 1}`;
+const edItems = e => { let n = 0; return e.topics.map(x => typeof x === 'string' ? { id: edTopicId(e.key, n++), t: x, v: 1 } : x); };
 const edTitleKey = t => normName(String(t).replace(/^\s*\d+(?:\.\d+)*\.?\s+/, ''));
 const edDefOf = s => s && EDITAL.find(e => s.id === 'ed22-s-' + e.key || e.alias.includes(normName(s.name)));
 // Junta os assuntos do edital às matérias: acha a matéria pelo nome (ou cria) e acrescenta só os
 // assuntos que ainda não existem nela (pelo id fixo ou pelo nome). Não apaga nem muda nada que já existe.
-function seedEdital(st) {
+// sinceRev: só os assuntos que entraram na lista depois dessa revisão (atualização automática);
+// sem ele, todos os que faltam (carga inicial e botão "Completar com o edital").
+function seedEdital(st, sinceRev = 0) {
   let addedS = 0, addedT = 0, o = Math.max(0, ...st.subjects.map(x => +x.order || 0));
   for (const e of EDITAL) {
+    const items = edItems(e).filter(x => x.v > sinceRev);
+    if (!items.length) continue;
     let s = st.subjects.find(x => x.id === 'ed22-s-' + e.key) || st.subjects.find(x => e.alias.includes(normName(x.name)));
     if (!s) {
+      if (sinceRev) continue; // na atualização, matéria que ele apagou continua apagada
       const ci = (st.cycleItems || []).find(x => e.alias.includes(normName(x.name)));
       s = { id: 'ed22-s-' + e.key, name: ci ? ci.name : e.name, color: cyColor(e.name), order: ++o, createdAt: EDITAL_CREATED };
       st.subjects.push(s); addedS++;
     }
     const mine = st.topics.filter(t => t.subjectId === s.id);
     const have = new Set(mine.map(t => edTitleKey(t.title)));
-    let to = Math.max(0, ...mine.map(t => +t.order || 0));
-    e.topics.forEach((title, i) => {
-      const id = edTopicId(e.key, i);
-      if (st.topics.some(t => t.id === id) || have.has(edTitleKey(title))) return;
-      st.topics.push({ id, subjectId: s.id, title, order: ++to, studiedAt: null, reviews: [], createdAt: EDITAL_CREATED });
-      have.add(edTitleKey(title)); addedT++;
-    });
+    // cada assunto novo entra logo depois do item anterior da lista do edital que já estiver na matéria
+    // (assim 1.1 a 1.7 ficam entre o 1 e o 2); sem item anterior, vai para o fim
+    let prev = null;
+    for (const { id, t: title } of edItems(e)) {
+      const isNew = items.some(x => x.id === id);
+      if (!isNew || st.topics.some(t => t.id === id) || have.has(edTitleKey(title))) {
+        const ex = st.topics.find(t => t.id === id && t.subjectId === s.id) || st.topics.find(t => t.subjectId === s.id && edTitleKey(t.title) === edTitleKey(title));
+        if (ex) prev = +ex.order || 0;
+        continue;
+      }
+      const os = st.topics.filter(t => t.subjectId === s.id).map(t => +t.order || 0);
+      const max = Math.max(0, ...os), next = prev === null ? null : Math.min(...os.filter(x => x > prev));
+      const order = prev === null || !isFinite(next) ? max + 1 : (prev + next) / 2;
+      st.topics.push({ id, subjectId: s.id, title, order, studiedAt: null, reviews: [], createdAt: EDITAL_CREATED });
+      have.add(edTitleKey(title)); addedT++; prev = order;
+    }
   }
-  st.settings.edital = EDITAL_TAG;
+  st.settings.edital = EDITAL_TAG; st.settings.editalRev = EDITAL_REV;
   return { addedS, addedT };
 }
 // Carrega o edital uma vez sozinho: no modo local, ao abrir (se já houver dados); com o GitHub,
 // só depois de uma sincronização bem-sucedida, para não trazer de volta assuntos já apagados em outro computador.
 function autoEdital() {
-  if (window.__semEditalAuto || S.settings.edital === EDITAL_TAG || Sync.pending) return;
+  if (window.__semEditalAuto || Sync.pending) return;
+  if (S.settings.edital === EDITAL_TAG) { // edital já carregado: só acrescenta o que entrou na lista depois
+    const rev = +S.settings.editalRev || 1;
+    if (rev >= EDITAL_REV) return;
+    commit('Subtópicos novos do edital adicionados em Matérias', st => seedEdital(st, rev), false);
+    if (Sync.ready) syncNow();
+    return;
+  }
   if (!Sync.on && isEmptyState(S)) return;
   commit(`Assuntos do edital do INSS adicionados em Matérias`, st => seedEdital(st), false);
   if (Sync.ready) syncNow(); // envia logo, sem esperar os 3 segundos
@@ -3424,7 +3457,7 @@ function viewMateria(id) {
         if (n) meta.push(`<span class="chip ${n <= d ? 'warn' : ''}">${n < d ? 'revisão atrasada desde ' + fmt(n) : n === d ? 'revisar hoje' : 'próxima revisão ' + fmt(n)}</span>`);
         else if (t.studiedAt) meta.push('<span class="chip ok">ciclo de revisões completo</span>');
         const canMove = topicFilter === 'todos';
-        return `<div class="topic ${t.studiedAt ? 'studied' : ''}">
+        return `<div class="topic ${t.studiedAt ? 'studied' : ''}${/^\s*\d+\.\d+/.test(t.title) ? ' sub' : ''}">
           <input type="checkbox" class="tick" data-act="study" data-id="${esc(t.id)}" ${t.studiedAt ? 'checked' : ''} aria-label="Estudado: ${esc(t.title)}">
           <div class="tt"><span>${esc(t.title)}</span>${meta.length ? `<div class="meta">${meta.join('')}</div>` : ''}</div>
           <div class="rev" title="Revisões"><button data-act="revminus" data-id="${esc(t.id)}" aria-label="Remover última revisão" ${t.reviews.length ? '' : 'disabled'}>−</button><b>↻ ${t.reviews.length}</b><button data-act="revplus" data-id="${esc(t.id)}" aria-label="Registrar revisão hoje">+</button></div>
@@ -3606,7 +3639,7 @@ document.addEventListener('click', e => {
     case 'newsubj': dlgSubject(); break;
     case 'demo': loadDemo(); break;
     case 'edital': { const r = seedEdital(clone(S));
-      if (!r.addedS && !r.addedT) { commit(null, st => { st.settings.edital = EDITAL_TAG; }, false); toast('Todas as matérias e os assuntos do edital já estão aqui'); break; }
+      if (!r.addedS && !r.addedT) { commit(null, st => { st.settings.edital = EDITAL_TAG; st.settings.editalRev = EDITAL_REV; }, false); toast('Todas as matérias e os assuntos do edital já estão aqui'); break; }
       commit(`Edital do INSS: ${r.addedS ? pl(r.addedS, 'matéria nova', 'matérias novas') + ' e ' : ''}${pl(r.addedT, 'assunto novo', 'assuntos novos')}`, st => seedEdital(st));
       if (location.hash !== '#materias') location.hash = 'materias'; break; }
     case 'opensubj': location.hash = 'materia-' + id; break;
@@ -3730,7 +3763,7 @@ document.addEventListener('click', e => {
     case 'trainweak': { const sk = el.dataset.s; fSubj = subj(sk) ? sk : ''; qTopic = el.dataset.t; qStatus = 'todas'; location.hash = 'questoes'; break; }
     case 'quizwrong': if (Quiz) { const keep = qShuffle; quizStart(Quiz.ids.filter(x => Quiz.answers[x] && !Quiz.answers[x].correct)); qShuffle = keep; } break;
     case 'wipe': confirmBox('Apagar todos os dados?', 'Matérias, tópicos, cronograma, check-ins, o ciclo de estudo, as anotações, os flashcards, as questões e as respostas serão apagados. Você ainda pode desfazer logo em seguida.', 'Apagar tudo', () => {
-      commit('Todos os dados foram apagados', st => { const nd = empty(); nd.settings.edital = EDITAL_TAG; Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
+      commit('Todos os dados foram apagados', st => { const nd = empty(); nd.settings.edital = EDITAL_TAG; nd.settings.editalRev = EDITAL_REV; Object.keys(st).forEach(k => delete st[k]); Object.assign(st, nd); });
     }); break;
   }
 });
