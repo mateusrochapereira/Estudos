@@ -250,10 +250,17 @@ details.sd .sub .srow{padding-left:26px;font-size:14px;background:light-dark(#f8
 .fd .fb2 i{display:block;width:100%;background:var(--ok);border-radius:6px 6px 0 0}
 .rvtop{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;margin:-6px 0 6px}
 .rvtr{display:flex;align-items:center;gap:10px}
-html.rvfocus .banner{display:none}
-/* 1.13.1: na tela cheia a faixa azul do topo continua, mas sem o título e as abas (do mesmo tamanho, para o card não pular) */
-html.rvfocus header>*{visibility:hidden}
-html.rvfocus main.wrap{padding-top:14px}
+/* 1.13.2: na tela cheia o cabeçalho do app sai e a própria linha de cima da revisão vira uma faixa azul fina,
+   com Baralhos, a matéria, os contadores e o botão de sair; o card e os botões de baixo ganham margem nas laterais */
+html.rvfocus header,html.rvfocus .banner{display:none}
+html.rvfocus{--fsx:clamp(18px,6vw,96px)}
+html.rvfocus main.wrap{padding:0 var(--fsx) 90px}
+html.rvfocus .rvtop{position:sticky;top:0;z-index:15;margin:0 calc(-1 * var(--fsx)) 26px;padding:9px var(--fsx);background:var(--band);color:var(--bandink);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+html.rvfocus .rvtop a{color:var(--bandink);font-weight:600;text-decoration:none;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.22)}
+html.rvfocus .rvtop a:hover{background:rgba(255,255,255,.38)}
+html.rvfocus .rvtop b{font-size:17px}
+html.rvfocus .rvtr .rvcounts{background:var(--card);border-radius:999px;padding:4px 12px}
+html.rvfocus .rvbar{padding-left:var(--fsx);padding-right:var(--fsx)}
 .rvtop b{flex:1;text-align:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rvcard{max-width:1500px;margin:0 auto;padding:clamp(8px,2vw,28px) clamp(4px,3vw,48px) 150px;text-align:center}
 .rvsub{margin-bottom:10px}
@@ -371,7 +378,7 @@ const COLORS = ['#2f6fdb', '#e8553d', '#1f9d72', '#9b51e0', '#f2a516', '#0fa3b1'
 // Formato 2 (app 1.2.0): acrescenta o ciclo de estudo (cycleBlocks, cycleItems, cycleChecks,
 // cycleHistory e settings.cycleCount). Dados do formato 1 são migrados ao abrir.
 const SCHEMA = 2;
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.13.2';
 const CYCLE_COLS = ['cycleBlocks', 'cycleItems', 'cycleChecks', 'cycleHistory'];
 const ALL_COLS = ['subjects', 'topics', 'slots', 'checkins', 'notes', 'cards', 'questions', 'attempts', 'revlog', ...CYCLE_COLS];
 const empty = () => ({
